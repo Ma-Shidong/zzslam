@@ -143,10 +143,14 @@ int Frontend::TriangulateNewPoints()
             current_frame_->features_right_[i] != nullptr) {
             float disparity = current_frame_->features_left_[i]->position_.pt.x -
                     current_frame_->features_right_[i]->position_.pt.x;
+            
             if (disparity < 2) {
                 continue;
             }
             double depth = camera_left_->fx_ * camera_left_->baseline_ / disparity;
+            // if(depth > 60*camera_left_->baseline_ ) {
+            //     continue;
+            // }
             // Vec3 pworld = Vec3::Zero();
             Vec3 pworld = camera_left_->pixel2camera(
                     Vec2(current_frame_->features_left_[i]->position_.pt.x,
@@ -533,16 +537,21 @@ int Frontend::DetectFeatures() {
     }
     // cv::imshow("mask",mask);
     std::vector<cv::Point2f> keypoints;
-    Eigen::Vector2d th(25, 10);
-    GridFastDetector(current_frame_->left_img_, keypoints, mask, th, 40);
-    // int feat_num = 200 - current_frame_->features_left_.size();
-    // if (feat_num<0) {
-    //     LOG(ERROR) << "current_frame_->features_left_.size() is : " << current_frame_->features_left_.size();
-    //     LOG(ERROR) << "feat_num<0!";
-    //     feat_num=0;
+    keypoints.clear();
+    // Eigen::Vector2d th(38, 19);
+    // GridFastDetector(current_frame_->left_img_, keypoints, mask, th, 30);
+    int feat_num = 200 - current_frame_->features_left_.size();
+    if (feat_num<0) {
+        LOG(ERROR) << "current_frame_->features_left_.size() is : " << current_frame_->features_left_.size();
+        LOG(ERROR) << "feat_num<0!";
+        feat_num=1;
+    }
+    cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
+    // if (feat_num>0)
+    // {
+    //     cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
     // }
-    // cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
-    //
+    
     int cnt_detected = 0;
     for (auto &kp : keypoints) {
         cv::KeyPoint kp_tmp(kp, 7);
@@ -564,58 +573,72 @@ void Frontend::GridFastDetector(
     int blockSize)
 {
     // TicToc t_1;
-    const float W = blockSize;
     const int Border = 3;
 
-    const float width = image_input.cols-6;
-    const float height = image_input.rows-6;
-    const int nCols = width/W;
-    const int nRows = height/W;
-    const int wCell = ceil(width/nCols);
-    const int hCell = ceil(height/nRows);
+    int gridWidth = blockSize;
+    int gridHeight = blockSize;
 
-    // kps.reserve(nCols * nRows);
-    for(int i = 0; i < nRows; i++)
+    int numCols = image_input.cols / gridWidth;
+    int numRows = image_input.rows / gridHeight;
+
+    int cnt = 0;
+    std::vector<cv::KeyPoint> init_Pixels;
+    init_Pixels.clear();
+    cv::Mat img_show;
+    cv::cvtColor(image_input, img_show, cv::COLOR_GRAY2BGR);
+    //todo: paraller for, maybe use tbb
+    for (int row = 0; row < numRows; row++)
     {
-        const float iniY = i * hCell;
-        float maxY = iniY + hCell + 1;
-
-        if(iniY >= height - hCell - 2)
-            continue;
-
-        for(int j = 0; j < nCols; j++)
+        for (int col = 0; col < numCols; col++)
         {
-            const float iniX = j * wCell;
-            float maxX = iniX + wCell + 1;
-            if(iniX >= width - wCell - 2)
-                continue;
-            std::vector<cv::KeyPoint> vKeysCell;
-            FAST(image_input.rowRange(iniY,maxY).colRange(iniX,maxX), vKeysCell, GaryThreshold(0), true); // 20
+            if(col * gridWidth + Border + blockSize > image_input.cols-1) continue;
+            if(row * gridHeight + Border + blockSize > image_input.rows-1) continue;
 
-            if(vKeysCell.empty()) {
-                FAST(image_input.rowRange(iniY,maxY).colRange(iniX,maxX), vKeysCell, GaryThreshold(1), true); // 10
+            cv::Rect patchROI(col * gridWidth + Border, row * gridHeight + Border, gridWidth, gridHeight);
+
+            // 绘制矩形框
+            // cv::rectangle(img_show, patchROI, cv::Scalar(0, 255, 0), 1);  // 使用绿色绘制矩形框，线宽为1
+            // cv::waitKey(0);
+            //
+            std::vector<cv::KeyPoint> patchKeypoints;
+            cv::FAST(image_input(patchROI), patchKeypoints, GaryThreshold(0), true);
+
+            if(patchKeypoints.empty()) {
+                cv::FAST(image_input(patchROI), patchKeypoints, GaryThreshold(1), true);
             }
 
-            if(!vKeysCell.empty())
-            {
-                // std::cout << "vKeysCell.size() " << vKeysCell.size() << std::endl;
+            if(!patchKeypoints.empty()) {
+                // 找到具有最大响应值的关键点
+                cv::KeyPoint maxResponseKeypoint;
                 float maxResponse = 0.0;
-                cv::KeyPoint maxPoint;
-                for(std::vector<cv::KeyPoint>::iterator vit=vKeysCell.begin(); vit!=vKeysCell.end();vit++)
+                for (const auto& kp : patchKeypoints)
                 {
-                    (*vit).pt.x+=j*wCell;
-                    (*vit).pt.y+=i*hCell;
-                    if(maxResponse < (*vit).response)
+                    if (kp.response > maxResponse)
                     {
-                        maxResponse = (*vit).response;
-                        maxPoint = (*vit);
+                        maxResponse = kp.response;
+                        maxResponseKeypoint = kp;
                     }
-                    // kps.emplace_back(*vit);
                 }
-                if(mask.at<uchar>(maxPoint.pt) > 0)
-                    kps.emplace_back(maxPoint.pt);
-            }   
+                maxResponseKeypoint.pt.x += col * blockSize + Border;
+                maxResponseKeypoint.pt.y += row * blockSize + Border;
+                if(mask.at<uchar>(maxResponseKeypoint.pt) > 0) {
+                    cnt++;
+                    init_Pixels.emplace_back(maxResponseKeypoint);
+                }
+            }
         }
+    }
+
+    cv::Size win_size = cv::Size(5, 5);
+    cv::Size zero_zone = cv::Size(-1, -1);
+    cv::TermCriteria term_crit = cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 20, 0.001);
+
+    for (size_t i = 0; i < init_Pixels.size(); i++) {
+        kps.push_back(init_Pixels.at(i).pt);
+    }
+    // Finally get sub-pixel for all extracted features
+    if(!kps.empty()) {
+        cv::cornerSubPix(image_input, kps, win_size, zero_zone, term_crit);
     }
     // printf("GridFastDetector cost %f ms.\n",t_1.toc());
     // cv::Mat img_show;
@@ -662,7 +685,7 @@ int Frontend::FindFeaturesInRight()
     // 是否可以用更简单的方式，直接默认极线是水平的
     for (size_t i = 0; i < status.size(); i++) {
         if (status[i]) {
-            if (abs(kps_left[i].y - kps_right[i].y)>2) {
+            if (fabs(kps_left[i].y - kps_right[i].y)>2.0f) {
                 status[i] = 0;
             }
             if( kps_left[i].x < kps_right[i].x ) {

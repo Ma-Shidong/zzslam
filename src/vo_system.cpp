@@ -63,7 +63,7 @@ SE3 VisualOdometry::TrackStereo(Multi_Sensor_Data data_input_)
     }
 
     //图像锐化
-    if(0){
+    if(1) {
         cv::Ptr<cv::CLAHE> clahe = cv::createCLAHE(3.0, cv::Size(8, 8));
 	    clahe->apply(left_image_undistored, left_image_undistored);  
         clahe->apply(right_image_undistored, right_image_undistored);  
