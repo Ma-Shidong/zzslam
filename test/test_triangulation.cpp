@@ -45,13 +45,15 @@ int main(int argc, char **argv)
 
     std::vector<cv::Point2f> left_fpts;
     std::vector<cv::Point2f> right_fpts;
-    Eigen::Vector2d th(20, 10);
+    
     cv::Mat mask;
     mask.create(left_img.rows, left_img.cols, CV_8UC1);
-    mask.setTo(0);
-    cv::rectangle(mask, cv::Point2f(10,10), cv::Point2f(left_img.cols-10, left_img.rows-10), 255, -1);
-    cv::imshow("mask",mask);
-    GridFastDetector(left_img, left_fpts, mask, th, 40);
+    mask.setTo(255);
+    // cv::rectangle(mask, cv::Point2f(10,10), cv::Point2f(left_img.cols-10, left_img.rows-10), 255, -1);
+    // cv::imshow("mask",mask);
+
+    Eigen::Vector2d th(20, 10);
+    GridFastDetector(left_img, left_fpts, mask, th, 30);
 
     // SSD(left_img, right_img, left_fpts, right_fpts);
     // right_fpts.clear();
@@ -205,7 +207,6 @@ int SSD(const cv::Mat& left_image_input,
     return num_good_pts;
 }
 
-
 void GridFastDetector(
     const cv::Mat& image_input, 
     std::vector<cv::Point2f>& kps, 
@@ -213,73 +214,83 @@ void GridFastDetector(
     Eigen::Vector2d& GaryThreshold, 
     int blockSize)
 {
-    // TicToc t_1;
-    const float W = blockSize;
+    TicToc t_1;
     const int Border = 3;
 
-    const float width = image_input.cols-6;
-    const float height = image_input.rows-6;
-    const int nCols = width/W;
-    const int nRows = height/W;
-    const int wCell = ceil(width/nCols);
-    const int hCell = ceil(height/nRows);
+    int gridWidth = blockSize;
+    int gridHeight = blockSize;
 
-    // kps.reserve(nCols * nRows);
-    for(int i = 0; i < nRows; i++)
-    {
-        const float iniY = i * hCell;
-        float maxY = iniY + hCell + 1;
+    int numCols = image_input.cols / gridWidth;
+    int numRows = image_input.rows / gridHeight;
 
-        if(iniY >= height - hCell - 2)
-            continue;
-
-        for(int j = 0; j < nCols; j++)
-        {
-            const float iniX = j * wCell;
-            float maxX = iniX + wCell + 1;
-            if(iniX >= width - wCell - 2)
-                continue;
-            std::vector<cv::KeyPoint> vKeysCell;
-            FAST(image_input.rowRange(iniY,maxY).colRange(iniX,maxX), vKeysCell, GaryThreshold(0), true); // 20
-            // cv::Ptr<cv::FastFeatureDetector> detector = cv::FastFeatureDetector::create(GaryThreshold(0), cv::FastFeatureDetector::THRESHOLD, cv::FastFeatureDetector::TYPE_9_16);
-            // detector -> detect(current_frame_->left_img_.rowRange(iniY,maxY).colRange(iniX,maxX), vKeysCell, mask);
-
-            if(vKeysCell.empty())
-            {
-                // cv::Ptr<cv::FastFeatureDetector> detector2 = cv::FastFeatureDetector::create(GaryThreshold(0), cv::FastFeatureDetector::THRESHOLD, cv::FastFeatureDetector::TYPE_9_16);
-                // detector2 -> detect(current_frame_->left_img_.rowRange(iniY,maxY).colRange(iniX,maxX), vKeysCell, mask);
-                FAST(image_input.rowRange(iniY,maxY).colRange(iniX,maxX), vKeysCell, GaryThreshold(1), true); // 10
-            }
-
-            if(!vKeysCell.empty())
-            {
-                // std::cout << "vKeysCell.size() " << vKeysCell.size() << std::endl;
-                float maxResponse = 0.0;
-                cv::KeyPoint maxPoint;
-                for(std::vector<cv::KeyPoint>::iterator vit=vKeysCell.begin(); vit!=vKeysCell.end();vit++)
-                {
-                    (*vit).pt.x+=j*wCell;
-                    (*vit).pt.y+=i*hCell;
-                    if(maxResponse < (*vit).response)
-                    {
-                        maxResponse = (*vit).response;
-                        maxPoint = (*vit);
-                    }
-                    // kps.emplace_back(*vit);
-                }
-                if(mask.at<uchar>(maxPoint.pt) > 0)
-                    kps.emplace_back(maxPoint.pt);
-            }   
-        }
-    }
-    // printf("GridFastDetector cost %f ms.\n",t_1.toc());
+    int cnt = 0;
+    std::vector<cv::KeyPoint> init_Pixels;
+    init_Pixels.clear();
     cv::Mat img_show;
     cv::cvtColor(image_input, img_show, cv::COLOR_GRAY2BGR);
-    for (size_t i = 0; i < kps.size(); i++) {
-        cv::circle(img_show, kps[i], 2, cv::Scalar(0,255,0), -1);
+    //todo: paraller for, maybe use tbb
+    for (int row = 0; row < numRows; row++)
+    {
+        for (int col = 0; col < numCols; col++)
+        {
+            if(col * gridWidth + Border + blockSize > image_input.cols-1) continue;
+            if(row * gridHeight + Border + blockSize > image_input.rows-1) continue;
+
+            cv::Rect patchROI(col * gridWidth + Border, row * gridHeight + Border, gridWidth, gridHeight);
+
+            // 绘制矩形框
+            cv::rectangle(img_show, patchROI, cv::Scalar(0, 255, 0), 1);  // 使用绿色绘制矩形框，线宽为1
+            // cv::waitKey(0);
+            //
+            std::vector<cv::KeyPoint> patchKeypoints;
+            cv::FAST(image_input(patchROI), patchKeypoints, GaryThreshold(0), true);
+
+            if(patchKeypoints.empty()) {
+                cv::FAST(image_input(patchROI), patchKeypoints, GaryThreshold(1), true);
+            }
+
+            if(!patchKeypoints.empty()) {
+                // 找到具有最大响应值的关键点
+                cv::KeyPoint maxResponseKeypoint;
+                float maxResponse = 0.0;
+                for (const auto& kp : patchKeypoints)
+                {
+                    if (kp.response > maxResponse)
+                    {
+                        maxResponse = kp.response;
+                        maxResponseKeypoint = kp;
+                    }
+                }
+                maxResponseKeypoint.pt.x += col * blockSize + Border;
+                maxResponseKeypoint.pt.y += row * blockSize + Border;
+                if(mask.at<uchar>(maxResponseKeypoint.pt) > 0) {
+                    cnt++;
+                    init_Pixels.emplace_back(maxResponseKeypoint);
+                }
+            }
+        }
     }
-    // cv::imshow("tracked ", img_show);
-    // cv::waitKey(0);
+
+    cv::Size win_size = cv::Size(5, 5);
+    cv::Size zero_zone = cv::Size(-1, -1);
+    cv::TermCriteria term_crit = cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 20, 0.001);
+
+    for (size_t i = 0; i < init_Pixels.size(); i++) {
+        kps.push_back(init_Pixels.at(i).pt);
+    }
+    // Finally get sub-pixel for all extracted features
+    if(!kps.empty()) {
+        cv::cornerSubPix(image_input, kps, win_size, zero_zone, term_crit);
+    }
+    printf("GridFastDetector cost %f ms.\n",t_1.toc());
+    // cv::Mat img_show;
+    // cv::cvtColor(current_frame_->left_img_, img_show, cv::COLOR_GRAY2BGR);
+    for (size_t i = 0; i < kps.size(); i++) {
+        cv::circle(img_show, kps[i], 2, cv::Scalar(255,0,0), -1);
+    }
+    cv::imshow("tracked ", img_show);
+    cv::waitKey(0);
 }
+
 
 
