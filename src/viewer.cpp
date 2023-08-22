@@ -46,62 +46,75 @@ void Viewer::ThreadLoop() {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    //
+    pangolin::CreatePanel("menu").SetBounds(0.0,1.0,0.0,pangolin::Attach::Pix(175));
+    pangolin::Var<bool> menuFollowCamera("menu.Follow Camera",true,true);
+    pangolin::Var<bool> menuCamView("menu.Camera View",false,false);
+    pangolin::Var<bool> menuTopView("menu.Top View",false,false);
+    pangolin::Var<bool> menuShowPoints("menu.Show Points",true,true);
+
     pangolin::OpenGlRenderState vis_camera(
-        pangolin::ProjectionMatrix(1024, 768, 400, 400, 512, 384, 0.1, 1000),
-        pangolin::ModelViewLookAt(0, -5, -10, 0, 0, 0, 0.0, -1.0, 0.0));
+        pangolin::ProjectionMatrix(1024, 768, 500, 500, 512, 384, 0.1, 1000),
+        pangolin::ModelViewLookAt(0, -3, -6, 0, 0, 0, 0.0, -1.0, 0.0)
+        );    
 
     // Add named OpenGL viewport to window and provide 3D Handler
-    pangolin::View& vis_display =
-        pangolin::CreateDisplay()
-            .SetBounds(0.0, 1.0, 0.0, 1.0, -1024.0f / 768.0f)
-            .SetHandler(new pangolin::Handler3D(vis_camera));
+    pangolin::View& vis_display = pangolin::CreateDisplay()
+        .SetBounds(0.0, 1.0, pangolin::Attach::Pix(175), 1.0, -1024.0f/768.0f)
+        .SetHandler(new pangolin::Handler3D(vis_camera));
+
+    // pangolin::OpenGlMatrix Twc, Ow;
+    // Twc.SetIdentity();
+    // Ow.SetIdentity();
 
     while (!pangolin::ShouldQuit() && viewer_running_) {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
         vis_display.Activate(vis_camera);
 
+        // 绘制原点坐标系
+        glLineWidth(5);
+        glBegin (GL_LINES);
+        glColor3f ( 0.8f,0.f,0.f );
+        glVertex3f(0,0,0);
+        glVertex3f(1,0,0);
+        glColor3f( 0.f,0.8f,0.f);
+        glVertex3f(0,0,0);
+        glVertex3f(0,1,0);
+        glColor3f( 0.2f,0.2f,1.f);
+        glVertex3f(0,0,0);
+        glVertex3f(0,0,1);
+        glEnd();
+
         std::unique_lock<std::mutex> lock(viewer_data_mutex_);
         if (current_frame_) {
+            for (auto& kf : all_keyframes_) {
+                DrawFrame(kf.second, blue);
+            }
             DrawFrame(current_frame_, green);
-            FollowCurrentFrame(vis_camera);
+            //
+            FollowCurrentFrame(vis_camera, menuFollowCamera);
 
             // cv::Mat img = PlotFrameImage();
             // cv::imshow("image", img);
             // cv::waitKey(1);
         }
-
-        // if (current_frame_->is_keyframe_)
+        //draw trajectory
+        // static Eigen::Vector3d lase_xyz = {0,0,0}; 
+        // for (auto kfp: all_keyframes_)
         // {
-        //     all_kf_pose.emplace_back(current_frame_->Pose().inverse());
+        //     Eigen::Vector3d cur_xyz = kfp.second->Pose().inverse().translation();
+        //     glColor3f(0,1,0);
+        //     glLineWidth(2);
+        //     glBegin(GL_LINES);
+        //     glVertex3f(lase_xyz.x(), lase_xyz.y(), lase_xyz.z());
+        //     glVertex3f(cur_xyz.x(), cur_xyz.y(), cur_xyz.z());
+        //     glEnd();
+        //     lase_xyz = cur_xyz;
         // }
         
-        if (map_) {
+        if (map_ && menuShowPoints) {
             DrawMapPoints();
-        }
-        if (current_frame_)
-        {
-            //
-            // for (auto &p: current_frame_->stereo_pcl)
-            // {
-            //     globe_mappoit.push_back(p);
-            // }
-            // printf("globe_mappoit size is : %d.\n", globe_mappoit.size());
-            //
-            SE3 Twc = current_frame_->Pose().inverse();
-            glPushMatrix();
-            Sophus::Matrix4f m = Twc.matrix().template cast<float>();
-            glMultMatrixf((GLfloat*)m.data());
-            //
-            glPointSize(2);
-            glBegin(GL_POINTS);
-            for (auto &p: current_frame_->stereo_pcl)
-            {
-                glColor3f(p[3], p[3], p[3]);
-                glVertex3d(p[0], p[1], p[2]);
-            }
-            glEnd();
-            glPopMatrix();
         }
         pangolin::FinishFrame();
         usleep(5000);
@@ -122,18 +135,37 @@ cv::Mat Viewer::PlotFrameImage() {
     return img_out;
 }
 
-void Viewer::FollowCurrentFrame(pangolin::OpenGlRenderState& vis_camera) {
-    SE3 Twc = current_frame_->Pose().inverse();
-    pangolin::OpenGlMatrix m(Twc.matrix());
-    vis_camera.Follow(m, true);
+void Viewer::FollowCurrentFrame(pangolin::OpenGlRenderState& vis_camera, bool follow) {
+    Eigen::Matrix4d Twc;
+    Twc = current_frame_->Pose().inverse().matrix();
+    pangolin::OpenGlMatrix M;
+    static double last_follow_x = 0, last_follow_y = 0, last_follow_z = 0;
+    if(follow) {
+        for (int i = 0; i<4; i++) {
+            M.m[4*i] = Twc(0,i);
+            M.m[4*i+1] = Twc(1,i);
+            M.m[4*i+2] = Twc(2,i);
+            M.m[4*i+3] = Twc(3,i);
+        }
+        last_follow_x = Twc(0,3); //tx
+        last_follow_y = Twc(1,3); //ty
+        last_follow_z = Twc(2,3); //tz
+    }
+    else {
+        M.SetIdentity();
+        M.m[12] = last_follow_x; //tx
+        M.m[13] = last_follow_y; //ty
+        M.m[14] = last_follow_z; //tz
+    }
+    vis_camera.Follow(M);
 }
 
 void Viewer::DrawFrame(Frame::Ptr frame, const float* color) {
     SE3 Twc = frame->Pose().inverse();
     const float sz = 0.1;
     const int line_width = 2.0;
-    const float fx = 400;
-    const float fy = 400;
+    const float fx = 500;
+    const float fy = 500;
     const float cx = 512;
     const float cy = 384;
     const float width = 1080;
@@ -173,18 +205,25 @@ void Viewer::DrawFrame(Frame::Ptr frame, const float* color) {
     glVertex3f(sz * (width - 1 - cx) / fx, sz * (0 - cy) / fy, sz);
 
     glEnd();
+
+    // 绘制坐标系
+    glLineWidth(3);
+    glBegin (GL_LINES);
+    glColor3f ( 0.8f,0.f,0.f );
+    glVertex3f(0,0,0);
+    glVertex3f(0.5,0,0);
+    glColor3f( 0.f,0.8f,0.f);
+    glVertex3f(0,0,0);
+    glVertex3f(0,0.5,0);
+    glColor3f( 0.2f,0.2f,1.f);
+    glVertex3f(0,0,0);
+    glVertex3f(0,0,0.5);
+    glEnd();
+
     glPopMatrix();
 }
 
 void Viewer::DrawMapPoints() {
-    for (auto& kf : all_keyframes_) {
-        DrawFrame(kf.second, blue);
-    }
-    for (auto& kf : active_keyframes_) {
-        DrawFrame(kf.second, red);
-    }
-
-    // draw all landmarks
     glPointSize(2);
     glBegin(GL_POINTS);
     for (auto& landmark : all_landmarks_) {
@@ -194,7 +233,7 @@ void Viewer::DrawMapPoints() {
     }
     glEnd();
     // draw active landmarks
-    // glPointSize(2);
+    // glPointSize(3);
     // glBegin(GL_POINTS);
     // for (auto& landmark : active_landmarks_) {
     //     auto pos = landmark.second->Pos();

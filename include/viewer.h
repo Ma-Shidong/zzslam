@@ -41,7 +41,7 @@ class Viewer {
 
     void DrawMapPoints();
 
-    void FollowCurrentFrame(pangolin::OpenGlRenderState& vis_camera);
+    void FollowCurrentFrame(pangolin::OpenGlRenderState& vis_camera, bool follow);
 
     /// plot the features in current frame into an image
     cv::Mat PlotFrameImage();
@@ -58,7 +58,7 @@ class Viewer {
     std::unordered_map<unsigned long, MapPoint::Ptr> all_landmarks_;
     bool map_updated_ = false;
 
-    std::vector<SE3> all_kf_pose;
+    // std::vector<SE3> all_kf_pose;
 
     std::mutex viewer_data_mutex_;
 };

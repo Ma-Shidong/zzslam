@@ -65,7 +65,9 @@ bool Frontend::Track() {
     int num_track_last = TrackLastFrame();
     if (num_match_mpts > 12) {
         // tracking_inliers_ = EstimateCurrentPose();
+        // TicToc t_1;
         tracking_inliers_ = EstimateCurrentPose_Eigen();
+        // printf("EstimateCurrentPose Eigen LM cost %f ms.\n", t_1.toc());
     }
     //
     LOG(INFO) << "tracking_inliers_ is : " << tracking_inliers_;
@@ -140,13 +142,15 @@ int Frontend::TriangulateNewPoints()
     int cnt_triangulated_pts = 0;
     for (size_t i = 0; i < current_frame_->features_left_.size(); ++i) {
         if (current_frame_->features_left_[i]->map_point_.expired() &&
-            current_frame_->features_right_[i] != nullptr) {
+            current_frame_->features_right_[i] != nullptr) 
+        {    
+            if (current_frame_->features_left_[i]->track_cnt<4)
+                continue;
+            //  计算深度
             float disparity = current_frame_->features_left_[i]->position_.pt.x -
                     current_frame_->features_right_[i]->position_.pt.x;
-            
-            if (disparity < 2) {
+            if (disparity < 2) 
                 continue;
-            }
             double depth = camera_left_->fx_ * camera_left_->baseline_ / disparity;
             // if(depth > 60*camera_left_->baseline_ ) {
             //     continue;
@@ -181,8 +185,10 @@ int Frontend::EstimateCurrentPose_Eigen()
 {
     const int iterations = 10;
     const double eps = 1e-6;
-    double cost = 0, lastCost = 0;
-    double lambda = 0.01;
+    double cost = 0, new_cost = 0;
+    double currentLambda = 0.01, tau = 0.00001;
+    double maxDiagonal = 0;
+    static double ni_ = 2.0;
     //prepare data
     SE3 pose = current_frame_->Pose();
     Mat33 cam_K = camera_left_->K();
@@ -210,11 +216,49 @@ int Frontend::EstimateCurrentPose_Eigen()
     //     LOG(WARNING) << "mp_matched_cnt is not enough!" ;
     //     return 1;
     // }
+    // init LM
+    // make Hessian_Init
+    Eigen::Matrix<double, 6, 6> Hessian_Init = Eigen::Matrix<double, 6, 6>::Zero();
+    for (int i = 0; i < VecPoints_3d.size(); i++) {
+        //先把3D点变换到当前相机坐标系下
+        Eigen::Vector3d pc = pose * VecPoints_3d[i]; // Pc = Tcw × Pw
+        double inv_z = 1.0 / pc[2];
+        double inv_z2 = inv_z * inv_z;
+        Eigen::Vector2d proj(fx * pc[0] / pc[2] + cx, fy * pc[1] / pc[2] + cy);
+        Eigen::Vector2d e = VecPoints_2d[i] - proj;
+        cost += e.squaredNorm();
+        Eigen::Matrix<double, 2, 6> J;
+        J << -fx * inv_z,
+            0,
+            fx * pc[0] * inv_z2,
+            fx * pc[0] * pc[1] * inv_z2,
+            -fx - fx * pc[0] * pc[0] * inv_z2,
+            fx * pc[1] * inv_z,
+            0,
+            -fy * inv_z,
+            fy * pc[1] * inv_z2,
+            fy + fy * pc[1] * pc[1] * inv_z2,
+            -fy * pc[0] * pc[1] * inv_z2,
+            -fy * pc[0] * inv_z;
+        // J(x).transpose * J(x) * delta_x = -J(x).transpose * error
+        Hessian_Init += J.transpose() * J;
+    }
+    //find maxDiagonal
+    int size = Hessian_Init.cols();
+    for (int i = 0; i < size; i++)
+    {
+        maxDiagonal = std::max(fabs(Hessian_Init(i, i)), maxDiagonal);
+    }
+    maxDiagonal = std::min(5e10, maxDiagonal);
+    currentLambda = tau * maxDiagonal;
+    // std::cout << "Init currentLambda is : " << currentLambda << std::endl;
+
     //iteration optimation begin
-    for (int iter = 0; iter < iterations; iter++) {
+    for(int iter = 0; iter < iterations; iter++) {
         Eigen::Matrix<double, 6, 6> H = Eigen::Matrix<double, 6, 6>::Zero();
         Vec6 g = Vec6::Zero();
         cost = 0;
+        new_cost = 0;
         // compute cost,计算所有点的重投影误差
         for (int i = 0; i < VecPoints_3d.size(); i++) {
             //先把3D点变换到当前相机坐标系下
@@ -247,44 +291,73 @@ int Frontend::EstimateCurrentPose_Eigen()
                 -fy * pc[0] * inv_z;
             // H * delta_x = g
             // J(x).transpose * J(x) * delta_x = -J(x).transpose * error
-            H += J.transpose() * J + lambda * Eigen::MatrixXd::Identity(6, 6);
+            H += J.transpose() * J + currentLambda * Eigen::MatrixXd::Identity(6, 6);
             g += -J.transpose() * e;
         }
         // dx是这次迭代计算的增量，也是我们根据李代数扰动模型计算的雅科比，得到的李代数增量
         Vec6 dx;
         dx = H.ldlt().solve(g);
-        // check
+        // check dx
         if (isnan(dx[0])) {
             // std::cout << "result is nan!" << std::endl;
             LOG(ERROR)<< "result is nan!" ;
             break;
         }
         // check
-        if (iter > 0 && cost >= lastCost) {
-            // cost increase, update is not good
-            LOG(ERROR)<< "cost increase, update is not good!" ;
-            // std::cout << "cost: " << cost << ", last cost: " << lastCost << std::endl;
-            break;
+        // if (iter > 0 && cost >= lastCost) {
+        //     // cost increase, update is not good
+        //     LOG(ERROR)<< "cost increase, update is not good!" ;
+        //     // std::cout << "cost: " << cost << ", last cost: " << lastCost << std::endl;
+        //     break;
+        // }
+        // 调整LM算法的参数lambda, Nielsen 策略
+        double scale = 0;
+        scale = 0.5* dx.transpose() * (currentLambda * dx + g);
+        scale += 1e-6;    // make sure it's non-zero :)
+        // compute new cost
+        SE3 pose_tmp = Sophus::SE3d::exp(dx) * pose;
+        for (int i = 0; i < VecPoints_3d.size(); i++) {
+            Eigen::Vector3d pc = pose_tmp * VecPoints_3d[i]; // Pc = Tcw × Pw
+            double inv_z = 1.0 / pc[2];
+            double inv_z2 = inv_z * inv_z;
+            Eigen::Vector2d proj(fx * pc[0] / pc[2] + cx, fy * pc[1] / pc[2] + cy);
+            //重投影误差
+            Eigen::Vector2d e = VecPoints_2d[i] - proj;
+            new_cost += e.squaredNorm();
         }
+        cost *= 0.5;
+        new_cost *= 0.5;
+        double rho = (cost - new_cost) / scale;
+        if (rho > 0 && isfinite(new_cost))   // last step was good, 误差在下降
+        {
+            double alpha = 1. - pow((2 * rho - 1), 3);
+            alpha = std::min(alpha, 2. / 3.);
+            double scaleFactor = (std::max)(1. / 3., alpha);
+            currentLambda *= scaleFactor;
+            ni_ = 2;
+            // currentChi_ = tempChi;
+            // return true;
+        } else {
+            currentLambda *= ni_;
+            ni_ *= 2;
+            // return false;
+            LOG(ERROR)<< "cost increase, update is not good!" ;
+            std::cout << "new cost: " << new_cost << ", last cost: " << cost << std::endl;
+            continue;
+        }
+        // printf("after opt newcost is %f.\n", new_cost);
+        // printf("after adjust currentLambda is %f.\n", currentLambda);
         // update your estimation
         pose = Sophus::SE3d::exp(dx) * pose;
-        lastCost = cost;
+        // lastCost = cost;
         // cout
         // std::cout << "iteration " << iter << " cost=" << std::setprecision(12) << cost << std::endl;
         // printf("dx.norm() is %f.\n", dx.norm());
         if (dx.norm() < eps) {
             // 当增量几乎不再变化的时候，converge
+            // std::cout << "iteration " << iter << " final cost=" << std::setprecision(12) << new_cost << std::endl;
             break;
         }
-        // 调整LM算法的参数lambda
-        // if (cost < 1) {
-        //     lambda /= 10;
-        // }
-        // else {
-        //     lambda *= 10;
-        // }
-        // printf("g.norm() is %f.\n", g.norm());
-        // printf("lambda is %f.\n", lambda);
     }
 
     // outliner rejection
@@ -538,15 +611,15 @@ int Frontend::DetectFeatures() {
     // cv::imshow("mask",mask);
     std::vector<cv::Point2f> keypoints;
     keypoints.clear();
-    // Eigen::Vector2d th(38, 19);
-    // GridFastDetector(current_frame_->left_img_, keypoints, mask, th, 30);
-    int feat_num = 200 - current_frame_->features_left_.size();
-    if (feat_num<0) {
-        LOG(ERROR) << "current_frame_->features_left_.size() is : " << current_frame_->features_left_.size();
-        LOG(ERROR) << "feat_num<0!";
-        feat_num=1;
-    }
-    cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
+    Eigen::Vector2d th(38, 19);
+    GridFastDetector(current_frame_->left_img_, keypoints, mask, th, 30);
+    // int feat_num = 200 - current_frame_->features_left_.size();
+    // if (feat_num<0) {
+    //     LOG(ERROR) << "current_frame_->features_left_.size() is : " << current_frame_->features_left_.size();
+    //     LOG(ERROR) << "feat_num<0!";
+    //     feat_num=1;
+    // }
+    // cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
     // if (feat_num>0)
     // {
     //     cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
@@ -632,7 +705,6 @@ void Frontend::GridFastDetector(
     cv::Size win_size = cv::Size(5, 5);
     cv::Size zero_zone = cv::Size(-1, -1);
     cv::TermCriteria term_crit = cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 20, 0.001);
-
     for (size_t i = 0; i < init_Pixels.size(); i++) {
         kps.push_back(init_Pixels.at(i).pt);
     }
@@ -640,6 +712,7 @@ void Frontend::GridFastDetector(
     if(!kps.empty()) {
         cv::cornerSubPix(image_input, kps, win_size, zero_zone, term_crit);
     }
+
     // printf("GridFastDetector cost %f ms.\n",t_1.toc());
     // cv::Mat img_show;
     // cv::cvtColor(current_frame_->left_img_, img_show, cv::COLOR_GRAY2BGR);
