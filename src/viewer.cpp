@@ -207,18 +207,18 @@ void Viewer::DrawFrame(Frame::Ptr frame, const float* color) {
     glEnd();
 
     // 绘制坐标系
-    glLineWidth(3);
-    glBegin (GL_LINES);
-    glColor3f ( 0.8f,0.f,0.f );
-    glVertex3f(0,0,0);
-    glVertex3f(0.5,0,0);
-    glColor3f( 0.f,0.8f,0.f);
-    glVertex3f(0,0,0);
-    glVertex3f(0,0.5,0);
-    glColor3f( 0.2f,0.2f,1.f);
-    glVertex3f(0,0,0);
-    glVertex3f(0,0,0.5);
-    glEnd();
+    // glLineWidth(3);
+    // glBegin (GL_LINES);
+    // glColor3f ( 0.8f,0.f,0.f );
+    // glVertex3f(0,0,0);
+    // glVertex3f(0.5,0,0);
+    // glColor3f( 0.f,0.8f,0.f);
+    // glVertex3f(0,0,0);
+    // glVertex3f(0,0.5,0);
+    // glColor3f( 0.2f,0.2f,1.f);
+    // glVertex3f(0,0,0);
+    // glVertex3f(0,0,0.5);
+    // glEnd();
 
     glPopMatrix();
 }

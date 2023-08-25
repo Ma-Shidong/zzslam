@@ -21,7 +21,7 @@ using namespace Eigen;
 double Compute_ZNCC(const cv::Mat &window1,  const cv::Mat &window2);
 void showPointCloud(const vector<Vector4d, Eigen::aligned_allocator<Vector4d>> &pointcloud);
 
-int min_grad = 8;
+int min_grad = 6;
 float min_ratio = 0.4;
 float max_ratio = 0.6;
 
@@ -129,7 +129,7 @@ int main(int argc, char **argv)
     cv::Mat error;
     cv::calcOpticalFlowPyrLK(
         left_img, right_img, kps_left,
-        kps_right, status, error, cv::Size(15, 15), 3,
+        kps_right, status, error, cv::Size(21, 21), 3,
         cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 30, 0.01),
         cv::OPTFLOW_USE_INITIAL_FLOW);
     //

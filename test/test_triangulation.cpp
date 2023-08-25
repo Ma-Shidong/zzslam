@@ -13,6 +13,12 @@
 
 using namespace std;
 
+const cv::Mat K = ( cv::Mat_<double> ( 3,3 ) << 
+    286.636688232422, 0.0, 417.037506103516,
+    0.0, 287.085205078125, 394.165802001953,
+    0.0, 0.0, 1.0 );
+const cv::Mat D = ( cv::Mat_<double> ( 4,1 ) << -0.0100656999275088, 0.0458546504378319, -0.0424848385155201, 0.00752639910206199);
+
 void GridFastDetector(
     const cv::Mat& image_input, 
     std::vector<cv::Point2f>& kps, 
@@ -43,21 +49,38 @@ int main(int argc, char **argv)
     left_img = cv::imread(string(argv[1]), cv::IMREAD_GRAYSCALE);
     right_img = cv::imread(string(argv[2]), cv::IMREAD_GRAYSCALE);
 
-    std::vector<cv::Point2f> left_fpts;
-    std::vector<cv::Point2f> right_fpts;
+    std::vector<cv::Point2f> vLeft_kpts;
+    std::vector<cv::Point2f> vRight_kpts;
     
+    cv::Ptr<cv::CLAHE> clahe = cv::createCLAHE(3.0, cv::Size(8, 8));
+    clahe->apply(left_img, left_img);  
+    clahe->apply(right_img, right_img);  
+
+    // int cx = left_img.cols/2 -1;
+    // int cy = left_img.rows/2 -1;
+    // int half_rect_size = 255;
     cv::Mat mask;
     mask.create(left_img.rows, left_img.cols, CV_8UC1);
     mask.setTo(255);
+    // cv::rectangle(mask, cv::Point(cx-half_rect_size, cy-half_rect_size), cv::Point(cx+half_rect_size, cy+half_rect_size), 255, -1);
     // cv::rectangle(mask, cv::Point2f(10,10), cv::Point2f(left_img.cols-10, left_img.rows-10), 255, -1);
-    // cv::imshow("mask",mask);
-
-    Eigen::Vector2d th(20, 10);
-    GridFastDetector(left_img, left_fpts, mask, th, 30);
+    cv::imshow("mask",mask);
+    Eigen::Vector2d th(38, 19);
+    GridFastDetector(left_img, vLeft_kpts, mask, th, 30);
 
     // SSD(left_img, right_img, left_fpts, right_fpts);
     // right_fpts.clear();
-    FindFeaturesInRight(left_img, right_img, left_fpts, right_fpts);
+    FindFeaturesInRight(left_img, right_img, vLeft_kpts, vRight_kpts);
+
+    cv::Mat R = cv::Mat::eye(3, 3, CV_32F);
+    cv::fisheye::undistortPoints(vLeft_kpts,vLeft_kpts,K,D,R,K);
+
+    cv::Mat img_show2;
+    cv::cvtColor(left_img, img_show2, cv::COLOR_GRAY2BGR);
+    for (size_t i = 0; i < vLeft_kpts.size(); i++) {
+        cv::circle(img_show2, vLeft_kpts[i], 2, cv::Scalar(255,0,0), -1);
+    }
+    cv::imshow("undistort left kps", img_show2);
 
     cv::waitKey(0);
     return 0;
