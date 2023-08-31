@@ -5,6 +5,7 @@
 
 #include "camera.h"
 #include "common_include.h"
+#include "imu.h"
 
 namespace myslam {
 
@@ -26,13 +27,14 @@ struct Frame {
     bool is_keyframe_ = false;       // 是否为关键帧
     double time_stamp_;              // 时间戳，暂不使用
     SE3 pose_;                       // Tcw 形式Pose
+    // Eigen::Vector3d Velocity;        //
     std::mutex pose_mutex_;          // Pose数据锁
     cv::Mat left_img_, right_img_;   // stereo images
     Eigen::Vector4d GPS_msg;         // x, y, z, confidence
-    std::vector<double> mvImuDatas;  // imu raw data , it could be rpy + acc + gyro
+    std::vector<IMU> mvImuDatas;     // imu raw data , it could be acc + gyro
     SE3 mWheelOdom;                  // To0oi
     //
-    std::vector<Eigen::Vector4d> stereo_pcl;
+    // std::vector<Eigen::Vector4d> stereo_pcl;
 
     // extracted features in left image
     std::vector<std::shared_ptr<Feature>> features_left_;

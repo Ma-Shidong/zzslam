@@ -55,7 +55,7 @@ void Viewer::ThreadLoop() {
 
     pangolin::OpenGlRenderState vis_camera(
         pangolin::ProjectionMatrix(1024, 768, 500, 500, 512, 384, 0.1, 1000),
-        pangolin::ModelViewLookAt(0, -3, -6, 0, 0, 0, 0.0, -1.0, 0.0)
+        pangolin::ModelViewLookAt(-3, 0, 0, 0, 0, 0, 0.0, -1.0, 0.0)
         );    
 
     // Add named OpenGL viewport to window and provide 3D Handler
@@ -75,15 +75,15 @@ void Viewer::ThreadLoop() {
         // 绘制原点坐标系
         glLineWidth(5);
         glBegin (GL_LINES);
-        glColor3f ( 0.8f,0.f,0.f );
+        glColor3f ( 0.8f,0.f,0.f );  //red
         glVertex3f(0,0,0);
-        glVertex3f(1,0,0);
-        glColor3f( 0.f,0.8f,0.f);
+        glVertex3f(1,0,0); //x
+        glColor3f( 0.f,0.8f,0.f);  //green
         glVertex3f(0,0,0);
-        glVertex3f(0,1,0);
-        glColor3f( 0.2f,0.2f,1.f);
+        glVertex3f(0,1,0); //y
+        glColor3f( 0.2f,0.2f,1.f);  //bule
         glVertex3f(0,0,0);
-        glVertex3f(0,0,1);
+        glVertex3f(0,0,1); //z
         glEnd();
 
         std::unique_lock<std::mutex> lock(viewer_data_mutex_);
@@ -91,7 +91,7 @@ void Viewer::ThreadLoop() {
             for (auto& kf : all_keyframes_) {
                 DrawFrame(kf.second, blue);
             }
-            DrawFrame(current_frame_, green);
+            DrawCurrentFrame(current_frame_, green);
             //
             FollowCurrentFrame(vis_camera, menuFollowCamera);
 
@@ -100,17 +100,17 @@ void Viewer::ThreadLoop() {
             // cv::waitKey(1);
         }
         //draw trajectory
-        // static Eigen::Vector3d lase_xyz = {0,0,0}; 
+        // static Eigen::Vector3d last_xyz = {0,0,0}; 
         // for (auto kfp: all_keyframes_)
         // {
         //     Eigen::Vector3d cur_xyz = kfp.second->Pose().inverse().translation();
         //     glColor3f(0,1,0);
         //     glLineWidth(2);
         //     glBegin(GL_LINES);
-        //     glVertex3f(lase_xyz.x(), lase_xyz.y(), lase_xyz.z());
+        //     glVertex3f(last_xyz.x(), last_xyz.y(), last_xyz.z());
         //     glVertex3f(cur_xyz.x(), cur_xyz.y(), cur_xyz.z());
         //     glEnd();
-        //     lase_xyz = cur_xyz;
+        //     last_xyz = cur_xyz;
         // }
         
         if (map_ && menuShowPoints) {
@@ -158,6 +158,70 @@ void Viewer::FollowCurrentFrame(pangolin::OpenGlRenderState& vis_camera, bool fo
         M.m[14] = last_follow_z; //tz
     }
     vis_camera.Follow(M);
+}
+
+void Viewer::DrawCurrentFrame(Frame::Ptr frame, const float* color) {
+    SE3 Twc = frame->Pose().inverse();
+    const float sz = 0.11;
+    const int line_width = 4.0;
+    const float fx = 500;
+    const float fy = 500;
+    const float cx = 512;
+    const float cy = 384;
+    const float width = 1080;
+    const float height = 768;
+
+    glPushMatrix();
+
+    Sophus::Matrix4f m = Twc.matrix().template cast<float>();
+    glMultMatrixf((GLfloat*)m.data());
+
+    if (color == nullptr) {
+        glColor3f(1, 0, 0);
+    } else
+        glColor3f(color[0], color[1], color[2]);
+
+    glLineWidth(line_width);
+    glBegin(GL_LINES);
+    glVertex3f(0, 0, 0);
+    glVertex3f(sz * (0 - cx) / fx, sz * (0 - cy) / fy, sz);
+    glVertex3f(0, 0, 0);
+    glVertex3f(sz * (0 - cx) / fx, sz * (height - 1 - cy) / fy, sz);
+    glVertex3f(0, 0, 0);
+    glVertex3f(sz * (width - 1 - cx) / fx, sz * (height - 1 - cy) / fy, sz);
+    glVertex3f(0, 0, 0);
+    glVertex3f(sz * (width - 1 - cx) / fx, sz * (0 - cy) / fy, sz);
+
+    glVertex3f(sz * (width - 1 - cx) / fx, sz * (0 - cy) / fy, sz);
+    glVertex3f(sz * (width - 1 - cx) / fx, sz * (height - 1 - cy) / fy, sz);
+
+    glVertex3f(sz * (width - 1 - cx) / fx, sz * (height - 1 - cy) / fy, sz);
+    glVertex3f(sz * (0 - cx) / fx, sz * (height - 1 - cy) / fy, sz);
+
+    glVertex3f(sz * (0 - cx) / fx, sz * (height - 1 - cy) / fy, sz);
+    glVertex3f(sz * (0 - cx) / fx, sz * (0 - cy) / fy, sz);
+
+    glVertex3f(sz * (0 - cx) / fx, sz * (0 - cy) / fy, sz);
+    glVertex3f(sz * (width - 1 - cx) / fx, sz * (0 - cy) / fy, sz);
+
+    glEnd();
+
+    // 绘制坐标系
+    float aixs_length = 0.2;
+    glLineWidth(5);
+    glBegin (GL_LINES);
+    glColor3f ( 0.8f,0.f,0.f );
+    glVertex3f(0,0,0);
+    glVertex3f(aixs_length,0,0);
+    glColor3f( 0.f,0.8f,0.f);
+    glVertex3f(0,0,0);
+    glVertex3f(0,aixs_length,0);
+    glColor3f( 0.2f,0.2f,1.f);
+    glVertex3f(0,0,0);
+    glVertex3f(0,0,aixs_length);
+    glEnd();
+
+    glPopMatrix();
 }
 
 void Viewer::DrawFrame(Frame::Ptr frame, const float* color) {

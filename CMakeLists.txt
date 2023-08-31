@@ -36,6 +36,8 @@ include_directories(${Sophus_INCLUDE_DIRS})
 find_package(Glog REQUIRED)
 include_directories(${GLOG_INCLUDE_DIRS})
 
+# find_package(Ceres REQUIRED)
+# include_directories(${CERES_INCLUDE_DIRS})
 # csparse
 # find_package(CSparse REQUIRED)
 # include_directories(${CSPARSE_INCLUDE_DIR})
@@ -45,6 +47,7 @@ set(THIRD_PARTY_LIBS
         ${OpenCV_LIBS}
         ${Sophus_LIBRARIES}
         ${Pangolin_LIBRARIES}
+        # ${CERES_LIBRARIES}
         # ${G2O_LIBRARIES}
         # g2o_core g2o_stuff g2o_types_sba g2o_solver_csparse g2o_csparse_extension
         ${GLOG_LIBRARIES}

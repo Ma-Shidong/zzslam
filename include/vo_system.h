@@ -7,6 +7,7 @@
 #include "backend.h"
 #include "viewer.h"
 #include "camera.h"
+#include "imu.h"
 
 namespace myslam {
 
@@ -19,7 +20,7 @@ struct Multi_Sensor_Data{
     cv::Mat right_img;
     Eigen::Vector4d GPS_Pose;  // x, y, z, confidence
     SE3 Wheel_Odom_data;
-    std::vector<double> ImuDatas;  // pitch roll yaw acc_x acc_y acc_z gyro_x gyro_y gyro_z
+    std::vector<IMU> ImuDatas;  // pitch roll yaw acc_x acc_y acc_z gyro_x gyro_y gyro_z
 };
 
 /**

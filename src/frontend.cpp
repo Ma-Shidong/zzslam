@@ -8,10 +8,12 @@
 // #include "backend.h"
 #include "feature.h"
 #include "frontend.h"
+// #include "ceres_types.h"
 // #include "g2o_types.h"
 #include "map.h"
 #include "viewer.h"
 // #include "elas.h"
+// #include "imu.h"
 
 #define DEBUG 1
 namespace myslam {
@@ -20,6 +22,26 @@ Frontend::Frontend() {
     // gftt_ = cv::GFTTDetector::create(num_features_, 0.01, 20);
     // num_features_init_ = Config::Get<int>("num_features_init");
     // num_features_ = Config::Get<int>("num_features");
+
+    // Eigen::Matrix3d R_ic = Eigen::Matrix3d::Identity();
+    Eigen::Matrix3d R_ic;
+    R_ic << 
+    0, 0, 1,  //x=z
+    -1, 0, 0, //y=-x
+    0, -1, 0; //z=-y
+    Eigen::Vector3d t_ic;
+    // t_ci << -0.01602, -0.03022, 0.0074;
+    t_ic << 0.01602, 0.03022, -0.0074;
+    SE3 T_ic_tmp(R_ic, t_ic);
+    T_ic_ = T_ic_tmp;
+    // std::cout << "T_ci's translation is: " << T_ic_.inverse().translation() << std::endl;
+
+    Vec3 gravity(0, 0, 9.7926);  // 重力方向,大小
+    Vec3 init_bg(-0.000637802, 0.00126561, 0.0011152);
+    Vec3 init_ba(-0.051374, -0.021086, -0.0403109);
+
+    IMUIntegration imu_integ_tmp(gravity, init_bg, init_ba);
+    imu_integ = imu_integ_tmp;
 }
 
 bool Frontend::inBorder(const cv::Point2f &pt)
@@ -55,8 +77,75 @@ SE3 Frontend::AddFrame(myslam::Frame::Ptr frame) {
 }
 
 bool Frontend::Track() {
+    // get imu data
+    if(USE_IMU)
+    {
+        // imu_integ.Reset_PVQ();
+        if (current_frame_->mvImuDatas.size()>0)  //check there has data
+        {
+            double imu_img_dt = current_frame_->time_stamp_ - current_frame_->mvImuDatas.back().timestamp_;
+            std::cout << "dt bewteen img time and last imu time is : " << imu_img_dt << std::endl;
+            // update and position velocity
+            // std::cout << "Twc translation is : " << current_frame_->Pose().inverse().translation().transpose() << std::endl;
+            // Vec3 p_up = current_frame_->Pose().inverse().translation() - T_ic_.translation(); //twc  tbc
+            // std::cout << "p_up is : " << p_up.transpose() << std::endl;
+
+            std::cout << "last_imu_p is : " << last_imu_p.transpose() << std::endl;
+            imu_integ.Update_Position(last_imu_p);
+            std::cout << "last_imu_v is : " << last_imu_v.transpose() << std::endl;
+            imu_integ.Update_Velocty(last_imu_v);
+            for(auto imu_tmp : current_frame_->mvImuDatas)
+            {
+                imu_integ.AddIMU(imu_tmp);
+            }
+            // SE3 relative_motion_IMU_ij = SE3(deleta_R, delta_p);
+            // SE3 relative_motion_ = T_ic_ .inverse() * relative_motion_IMU_ij.inverse() * T_ic_; // Tc2c1 = Tcb * Tb2b1 * Tbc
+            is_imu_ok=true;
+        }
+        else{
+            is_imu_ok=false;
+            LOG(ERROR) << "This frame imu data is 0, imu data is unstalbe!";
+            // 故意让程序崩 segment falut
+            double imu_img_dt = current_frame_->time_stamp_ - current_frame_->mvImuDatas.back().timestamp_;
+        }
+    }
+
+    // prediction
     if (last_frame_) {
-        current_frame_->SetPose(relative_motion_ * last_frame_->Pose());
+        // 使用IMU预测
+        if (0 && is_imu_ok)
+        {
+            // SE3 IMU_T_bi = SE3(last_imu_R, last_imu_p);
+            // SE3 IMU_T_bj = SE3(imu_integ.GetR(), imu_integ.GetP());
+            // SE3 IMU_T_bij = IMU_T_bi.inverse() * IMU_T_bj;  // Tb1b2 = Tb1w * Twb2
+            // SE3 IMU_T_c2c1 = T_ic_ .inverse() * IMU_T_bij.inverse() * T_ic_; // Tc2c1 = Tcb * Tb2b1 * Tbc
+            // relative_motion_ = IMU_T_c2c1;
+            SO3 Rwi = imu_integ.GetR();
+
+            Eigen::Matrix3d rotationMatrix = Rwi.unit_quaternion().toRotationMatrix();
+            double roll, pitch, yaw; // 定义欧拉角
+            // 计算欧拉角，使用 atan2 的原因是为了保证计算的结果在 -pi 到 pi 之间
+            pitch = asin(-rotationMatrix(2, 0));
+            roll = atan2(rotationMatrix(2, 1), rotationMatrix(2, 2));
+            yaw = atan2(rotationMatrix(1, 0), rotationMatrix(0, 0));
+            // 输出欧拉角 debug
+            std::cout << "now roll is : " << roll*180/CV_PI << std::endl;
+            std::cout << "now pitch is : " << pitch*180/CV_PI << std::endl;
+            std::cout << "now yaw is : " << yaw*180/CV_PI << std::endl;
+
+            SO3 Rcw = T_ic_.so3().inverse() * Rwi.inverse();
+            SE3 relative_motion_imu_ = SE3(Rcw, relative_motion_.translation());
+            Vec3 precidit_t = (relative_motion_ * last_frame_->Pose()).translation();
+            SE3 imu_predict_pose(Rcw, precidit_t);
+            current_frame_->SetPose(imu_predict_pose);
+            // current_frame_->SetPose(relative_motion_ * last_frame_->Pose());
+
+            // std::cout << "current_frame_ pose use imu to predict:"  << current_frame_->Pose().inverse().translation().transpose() << std::endl;
+        }
+        // 使用恒速模型预测
+        else{
+            current_frame_->SetPose(relative_motion_ * last_frame_->Pose());
+        }
     }
 
     num_match_mpts = 0;
@@ -64,15 +153,94 @@ bool Frontend::Track() {
 
     int num_track_last = TrackLastFrame();
     if (num_match_mpts > 12) {
-        // tracking_inliers_ = EstimateCurrentPose();
         // TicToc t_1;
+        // tracking_inliers_ = EstimateCurrentPose();
         tracking_inliers_ = EstimateCurrentPose_Eigen();
-        // printf("EstimateCurrentPose Eigen LM cost %f ms.\n", t_1.toc());
+        // tracking_inliers_ = EstimateCurrentPose_WithIMU_Ceres();
+        // printf("EstimateCurrentPose cost %f ms.\n", t_1.toc());
     }
-    //
     LOG(INFO) << "tracking_inliers_ is : " << tracking_inliers_;
-    // LOG(INFO) << "Current Pose = \n" << current_frame_->Pose().matrix();
+
     //
+    mConfidence = tracking_inliers_*0.01;  //10=0.1, 100=1
+    if (mConfidence>1.0)
+    {
+        mConfidence=1.0;
+    }
+    else if(mConfidence<0.1) {
+        mConfidence=0.0;
+    }
+    
+    if(USE_IMU && is_imu_ok) {
+
+        double img_dt = current_frame_->time_stamp_ - last_frame_->time_stamp_;
+        if (img_dt > 0.05) //50ms
+        {
+            std::cout << "img_dt is : " << img_dt << std::endl;
+        }
+
+        SE3 IMU_T_bi = SE3(last_imu_R, last_imu_p);
+        SE3 IMU_T_bj = SE3(imu_integ.GetR(), imu_integ.GetP());
+        SE3 IMU_T_bij = IMU_T_bi.inverse() * IMU_T_bj;  // Tb1b2 = Tb1w * Twb2
+        SE3 IMU_T_c2c1 = T_ic_ .inverse() * IMU_T_bij.inverse() * T_ic_; // Tc2c1 = Tcb * Tb2b1 * Tbc
+
+        Eigen::Vector3d Imu_V = imu_integ.GetV();  //
+        std::cout << "IMU velocity in world frame is : " << Imu_V.transpose() << std::endl;
+        
+        // camera delta pvq  // Tcw
+        SE3 Camera_T_c2c1 = current_frame_->Pose() * last_frame_->Pose().inverse();  // Tc2c1 = Tc2w * Twc1;
+        // Eigen::Quaterniond Camera_Q_c2c1 = Camera_delta_c2c1.unit_quaternion();
+        // SE3 Camera_delta_b1b2 = T_ic_ * Camera_delta_c2c1.inverse() * T_ic_.inverse();  // Tb1b2 = Tic * Tc1c2 * Tci 
+        // std::cout << "Camera_delta_c2c1 xyz is : " << Camera_delta_c2c1.translation().transpose() << std::endl;
+        // Eigen::Quaterniond Camera_Q = current_frame_->Pose().unit_quaternion();
+        Vec3 Camera_delta_tw12 = current_frame_->Pose().inverse().translation() - last_frame_->Pose().inverse().translation();
+        Vec3 Camera_V = Camera_delta_tw12/img_dt;
+        std::cout << "Camera velocity in world frame is : " << (Camera_delta_tw12/img_dt).transpose() << std::endl;
+        // Vec3 Camera_P = Camera_T_c2c1.translation();
+        
+        // fuse R
+        Eigen::Quaterniond Camera_Q_c2c1 = Camera_T_c2c1.unit_quaternion() ;
+        Eigen::Quaterniond IMU_Q_c2c1 = IMU_T_c2c1.unit_quaternion();
+        Eigen::Quaterniond fuse_Q_c2c1;
+        // fuse_Q_c2c1 = IMU_Q_c2c1.slerp(mConfidence, Camera_Q_c2c1);
+        fuse_Q_c2c1 = IMU_T_c2c1.unit_quaternion();
+
+        // fuse V
+        Eigen::Vector3d fuse_V;
+        if(mConfidence > 0.4 && Camera_V.norm()<0.8) {
+            fuse_V = Camera_V;
+        }
+        else{
+            fuse_V = mConfidence*Camera_V + (1-mConfidence)*Imu_V;
+        }
+        std::cout << "fuse velocity in world frame is : " << fuse_V.transpose() << std::endl;
+        // fuse P
+        Eigen::Vector3d fuse_P_c2c1;
+        Vec3 IMU_P_c2c1 = IMU_T_c2c1.translation();
+        Vec3 Camera_P_c2c1 = Camera_T_c2c1.translation();
+        if (!imu_integ.is_Imu_Stationary)
+        {
+            fuse_P_c2c1 = mConfidence*Camera_P_c2c1 + (1-mConfidence)*IMU_P_c2c1;
+        }
+        else{
+            fuse_P_c2c1 = IMU_P_c2c1;
+        }
+
+        SE3 fuse_Tc2c1(fuse_Q_c2c1, fuse_P_c2c1);
+        SE3 fuse_pose = fuse_Tc2c1 * last_frame_->Pose();  //Tc2w = Tc2c1 * Tc1w
+        // SE3 fuse_pose = T_ic_ .inverse() * IMU_T_bj;
+        current_frame_->SetPose(fuse_pose);
+
+        // update pvq
+        last_imu_p = (current_frame_->Pose().inverse()*T_ic_.inverse()).translation();  //Twi = Twc * Tci
+        last_imu_v = fuse_V;
+        last_imu_R = imu_integ.GetR();
+    }
+
+
+
+    // LOG(INFO) << "Current Pose = \n" << current_frame_->Pose().matrix();
+
     if (tracking_inliers_ > num_features_tracking_) {
         // tracking good
         status_ = FrontendStatus::TRACKING_GOOD;
@@ -84,12 +252,18 @@ bool Frontend::Track() {
         status_ = FrontendStatus::TRACKING_BAD;
         // lost
         // status_ = FrontendStatus::LOST;
+        // 丢了以后靠IMU+轮子支撑，
+        // 视觉这时候需要尝试恢复追踪，1，尝试提取足够的点，2，尝试三角化这些点，重新建立地图
     }
     // generateStereoPointCloud
     // cv::Mat dmap_tmp = generateDisparityMap(current_frame_->left_img_, current_frame_->right_img_);
     // generateStereoPointCloud(current_frame_->left_img_, dmap_tmp);
     //
-    InsertKeyframe();
+    if (!imu_integ.is_Imu_Stationary)
+    {
+        InsertKeyframe();
+    }
+    // Tc2c1 = Tc2w * Twc1
     relative_motion_ = current_frame_->Pose() * last_frame_->Pose().inverse();
 
     if (viewer_) viewer_->AddCurrentFrame(current_frame_);
@@ -583,6 +757,12 @@ int Frontend::TrackLastFrame()
 }
 
 bool Frontend::StereoInit() {
+    if (USE_IMU && current_frame_->mvImuDatas.size()<3)
+    {
+        LOG(INFO) << "wait IMU data to stable";
+        return false;
+    }
+    
     int num_features_left = DetectFeatures();
     int num_coor_features = FindFeaturesInRight();
     if (num_coor_features < num_features_init_) {
@@ -853,7 +1033,35 @@ int Frontend::FindFeaturesInRight()
 
 bool Frontend::BuildInitMap() {
     // std::vector<SE3> poses{camera_left_->pose(), camera_right_->pose()};
-    size_t cnt_init_landmarks = 0;
+    // if (!imu_integ.is_Imu_Init)
+    // {
+    if (USE_IMU)
+    {
+        if (!imu_integ.is_Imu_Init)
+        {
+            for(auto imu_tmp : current_frame_->mvImuDatas){
+                imu_integ.InitIMU(imu_tmp);
+            }
+            return false;
+        }
+        
+        // imu_integ.InitIMU(current_frame_->mvImuDatas.back()); //this will be ok?
+        Vec3 Init_t = imu_integ.GetP();
+        Vec3 Init_V = imu_integ.GetV();
+        SO3 Init_imu_R = imu_integ.GetR();
+        SE3 Init_IMU_pose(Init_imu_R, Init_t);
+        SE3 Init_Camera_pose = T_ic_.inverse() * Init_IMU_pose.inverse();  // Tc0w = Tci * Ti0iw
+        current_frame_->SetPose(Init_Camera_pose);
+        std::cout << "Twc0 translation is : " << current_frame_->Pose().inverse().translation().transpose() << std::endl;
+        // current_frame_->Velocity = Init_V;
+
+        last_imu_p = Init_t;
+        last_imu_v = Init_V;
+        last_imu_R = Init_imu_R;
+    }
+
+    int cnt_init_landmarks = 0;
+    SE3 current_pose_Twc = current_frame_->Pose().inverse();
     for (size_t i = 0; i < current_frame_->features_left_.size(); ++i) {
         if (current_frame_->features_right_[i] == nullptr) continue;
 
@@ -867,8 +1075,8 @@ bool Frontend::BuildInitMap() {
         //              current_frame_->features_right_[i]->position_.pt.y))};
 
         float disparity = current_frame_->features_left_[i]->position_.pt.x -
-                            current_frame_->features_right_[i]->position_.pt.x;
-
+                        current_frame_->features_right_[i]->position_.pt.x;
+        // there shoule be consider cos angle
         if (disparity < 2) {
             continue;
         }
@@ -881,8 +1089,9 @@ bool Frontend::BuildInitMap() {
                      depth);
 
         // if (triangulation(poses, points, pworld) && pworld[2] > 0) {
-        if (pworld[2] > 0) {
+        if (pworld[2] > 0.1) {
             auto new_map_point = MapPoint::CreateNewMappoint();
+            pworld = current_pose_Twc * pworld;
             new_map_point->SetPos(pworld);
             new_map_point->AddObservation(current_frame_->features_left_[i]);
             new_map_point->AddObservation(current_frame_->features_right_[i]);

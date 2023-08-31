@@ -7,6 +7,7 @@
 #include "common_include.h"
 #include "frame.h"
 #include "map.h"
+#include "imu.h"
 
 namespace myslam {
 
@@ -74,6 +75,7 @@ class Frontend {
      */
     int EstimateCurrentPose();
     int EstimateCurrentPose_Eigen();
+    // int EstimateCurrentPose_WithIMU_Ceres();
     /**
      * set current frame as a keyframe and insert it into backend
      * @return true if success
@@ -105,8 +107,8 @@ class Frontend {
      * @return num of features found
      */
     int FindFeaturesInRight();
-    cv::Mat generateDisparityMap(const cv::Mat& left, const cv::Mat& right);
-    bool generateStereoPointCloud(const cv::Mat& left, const cv::Mat& dis);
+    // cv::Mat generateDisparityMap(const cv::Mat& left, const cv::Mat& right);
+    // bool generateStereoPointCloud(const cv::Mat& left, const cv::Mat& dis);
 
     int FindMatch(const Frame::Ptr &image_last, const Frame::Ptr &image_cur,
         std::vector<cv::Point2f> &imgLast_feat_pt, std::vector<cv::Point2f> &imgCur_feat_pt, 
@@ -141,9 +143,22 @@ class Frontend {
     std::shared_ptr<Backend> backend_ = nullptr;
     std::shared_ptr<Viewer> viewer_ = nullptr;
 
+    bool USE_GNSS = false;
+    bool USE_ODOM = false;
+    bool USE_IMU = false;
+    bool is_imu_ok = false;
+
+    Vec3 last_imu_p;
+    Vec3 last_imu_v;
+    SO3 last_imu_R;
+    // Vec3 last_gyro_, last_acc_;
+
+    IMUIntegration imu_integ;
+    SE3 T_ic_; // T camera to imu
     SE3 relative_motion_;  // 当前帧与上一帧的相对运动，用于估计当前帧pose初值
 
     int tracking_inliers_ = 0;  // inliers, used for testing new keyframes
+    double mConfidence = 0.0;
     int num_match_mpts = 0;
 
     // params

@@ -38,7 +38,8 @@ class Viewer {
     void ThreadLoop();
 
     void DrawFrame(Frame::Ptr frame, const float* color);
-
+    void DrawCurrentFrame(Frame::Ptr frame, const float* color);
+    
     void DrawMapPoints();
 
     void FollowCurrentFrame(pangolin::OpenGlRenderState& vis_camera, bool follow);

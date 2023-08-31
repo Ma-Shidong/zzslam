@@ -27,6 +27,7 @@ bool VisualOdometry::Init() {
     // backend_ = Backend::Ptr(new Backend);
     map_ = Map::Ptr(new Map);
     viewer_ = Viewer::Ptr(new Viewer);
+    //loop
 
     frontend_->SetBackend(backend_);
     frontend_->SetMap(map_);
@@ -57,7 +58,8 @@ SE3 VisualOdometry::TrackStereo(Multi_Sensor_Data data_input_)
     if (0) {
         remap(data_input_.left_img, left_image_undistored, map1, map2, cv::INTER_LINEAR);  
         remap(data_input_.right_img, right_image_undistored, map1, map2, cv::INTER_LINEAR); 
-    }else{
+    }
+    else{
         left_image_undistored = data_input_.left_img.clone();
         right_image_undistored = data_input_.right_img.clone();
     }
@@ -75,8 +77,8 @@ SE3 VisualOdometry::TrackStereo(Multi_Sensor_Data data_input_)
     new_frame->left_img_   = left_image_undistored;
     new_frame->right_img_  = right_image_undistored;
     new_frame->mvImuDatas  = data_input_.ImuDatas;
-    new_frame->GPS_msg     = data_input_.GPS_Pose;
     new_frame->mWheelOdom  = data_input_.Wheel_Odom_data;
+    new_frame->GPS_msg     = data_input_.GPS_Pose;
 
     // track
     SE3 tcw_ = frontend_->AddFrame(new_frame);
