@@ -84,15 +84,15 @@ bool Frontend::Track() {
         if (current_frame_->mvImuDatas.size()>0)  //check there has data
         {
             double imu_img_dt = current_frame_->time_stamp_ - current_frame_->mvImuDatas.back().timestamp_;
-            std::cout << "dt bewteen img time and last imu time is : " << imu_img_dt << std::endl;
+            // std::cout << "dt bewteen img time and last imu time is : " << imu_img_dt << std::endl;
             // update and position velocity
             // std::cout << "Twc translation is : " << current_frame_->Pose().inverse().translation().transpose() << std::endl;
             // Vec3 p_up = current_frame_->Pose().inverse().translation() - T_ic_.translation(); //twc  tbc
             // std::cout << "p_up is : " << p_up.transpose() << std::endl;
 
-            std::cout << "last_imu_p is : " << last_imu_p.transpose() << std::endl;
+            // std::cout << "last_imu_p is : " << last_imu_p.transpose() << std::endl;
             imu_integ.Update_Position(last_imu_p);
-            std::cout << "last_imu_v is : " << last_imu_v.transpose() << std::endl;
+            // std::cout << "last_imu_v is : " << last_imu_v.transpose() << std::endl;
             imu_integ.Update_Velocty(last_imu_v);
             for(auto imu_tmp : current_frame_->mvImuDatas)
             {
@@ -174,10 +174,10 @@ bool Frontend::Track() {
     if(USE_IMU && is_imu_ok) {
 
         double img_dt = current_frame_->time_stamp_ - last_frame_->time_stamp_;
-        if (img_dt > 0.05) //50ms
-        {
-            std::cout << "img_dt is : " << img_dt << std::endl;
-        }
+        // if (img_dt > 0.05) //50ms
+        // {
+        //     std::cout << "img_dt is : " << img_dt << std::endl;
+        // }
 
         SE3 IMU_T_bi = SE3(last_imu_R, last_imu_p);
         SE3 IMU_T_bj = SE3(imu_integ.GetR(), imu_integ.GetP());
@@ -185,7 +185,7 @@ bool Frontend::Track() {
         SE3 IMU_T_c2c1 = T_ic_ .inverse() * IMU_T_bij.inverse() * T_ic_; // Tc2c1 = Tcb * Tb2b1 * Tbc
 
         Eigen::Vector3d Imu_V = imu_integ.GetV();  //
-        std::cout << "IMU velocity in world frame is : " << Imu_V.transpose() << std::endl;
+        // std::cout << "IMU velocity in world frame is : " << Imu_V.transpose() << std::endl;
         
         // camera delta pvq  // Tcw
         SE3 Camera_T_c2c1 = current_frame_->Pose() * last_frame_->Pose().inverse();  // Tc2c1 = Tc2w * Twc1;
@@ -195,7 +195,7 @@ bool Frontend::Track() {
         // Eigen::Quaterniond Camera_Q = current_frame_->Pose().unit_quaternion();
         Vec3 Camera_delta_tw12 = current_frame_->Pose().inverse().translation() - last_frame_->Pose().inverse().translation();
         Vec3 Camera_V = Camera_delta_tw12/img_dt;
-        std::cout << "Camera velocity in world frame is : " << (Camera_delta_tw12/img_dt).transpose() << std::endl;
+        // std::cout << "Camera velocity in world frame is : " << (Camera_delta_tw12/img_dt).transpose() << std::endl;
         // Vec3 Camera_P = Camera_T_c2c1.translation();
         
         // fuse R
@@ -213,7 +213,7 @@ bool Frontend::Track() {
         else{
             fuse_V = mConfidence*Camera_V + (1-mConfidence)*Imu_V;
         }
-        std::cout << "fuse velocity in world frame is : " << fuse_V.transpose() << std::endl;
+        // std::cout << "fuse velocity in world frame is : " << fuse_V.transpose() << std::endl;
         // fuse P
         Eigen::Vector3d fuse_P_c2c1;
         Vec3 IMU_P_c2c1 = IMU_T_c2c1.translation();

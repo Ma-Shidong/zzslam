@@ -145,7 +145,7 @@ class Frontend {
 
     bool USE_GNSS = false;
     bool USE_ODOM = false;
-    bool USE_IMU = false;
+    bool USE_IMU = true;
     bool is_imu_ok = false;
 
     Vec3 last_imu_p;
