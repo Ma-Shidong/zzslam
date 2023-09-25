@@ -24,16 +24,20 @@ Frontend::Frontend() {
     // num_features_ = Config::Get<int>("num_features");
 
     // Eigen::Matrix3d R_ic = Eigen::Matrix3d::Identity();
-    Eigen::Matrix3d R_ic;
-    R_ic << 
-    0, 0, 1,  //x=z
-    -1, 0, 0, //y=-x
-    0, -1, 0; //z=-y
-    Eigen::Vector3d t_ic;
-    // t_ci << -0.01602, -0.03022, 0.0074;
-    t_ic << 0.01602, 0.03022, -0.0074;
-    SE3 T_ic_tmp(R_ic, t_ic);
-    T_ic_ = T_ic_tmp;
+    // Eigen::Matrix3d R_ic; //d455
+    // Eigen::Vector3d t_ic;
+    // R_ic << 
+    // 0, 0, 1,  //x=z
+    // -1, 0, 0, //y=-x
+    // 0, -1, 0; //z=-y
+    // t_ic << 0.01602, 0.03022, -0.0074;  //d455
+    // R_ic <<  //feyman
+    // -1, 0, 0,  //x=z
+    // 0, -1, 0, //y=-x
+    // 0, 0, 1; //z=-y
+    // t_ic << 0.013606, -0.001586, -0.024862;  //feyman
+    // SE3 T_ic_tmp(R_ic, t_ic);
+    // T_ic_ = T_ic_tmp;
     // std::cout << "T_ci's translation is: " << T_ic_.inverse().translation() << std::endl;
 
     Vec3 gravity(0, 0, 9.7926);  // 重力方向,大小
@@ -42,6 +46,15 @@ Frontend::Frontend() {
 
     IMUIntegration imu_integ_tmp(gravity, init_bg, init_ba);
     imu_integ = imu_integ_tmp;
+}
+
+void reduceVector(std::vector<std::shared_ptr<Feature>> &v, std::vector<uchar> status)
+{
+    int j = 0;
+    for (int i = 0; i < int(v.size()); i++)
+        if (status[i])
+            v[j++] = v[i];
+    v.resize(j);
 }
 
 bool Frontend::inBorder(const cv::Point2f &pt)
@@ -155,7 +168,7 @@ bool Frontend::Track() {
     if (num_match_mpts > 12) {
         // TicToc t_1;
         // tracking_inliers_ = EstimateCurrentPose();
-        tracking_inliers_ = EstimateCurrentPose_Eigen();
+        tracking_inliers_ = EstimateCurrentPose_Eigen_LM();
         // tracking_inliers_ = EstimateCurrentPose_WithIMU_Ceres();
         // printf("EstimateCurrentPose cost %f ms.\n", t_1.toc());
     }
@@ -202,8 +215,8 @@ bool Frontend::Track() {
         Eigen::Quaterniond Camera_Q_c2c1 = Camera_T_c2c1.unit_quaternion() ;
         Eigen::Quaterniond IMU_Q_c2c1 = IMU_T_c2c1.unit_quaternion();
         Eigen::Quaterniond fuse_Q_c2c1;
-        // fuse_Q_c2c1 = IMU_Q_c2c1.slerp(mConfidence, Camera_Q_c2c1);
-        fuse_Q_c2c1 = IMU_T_c2c1.unit_quaternion();
+        fuse_Q_c2c1 = IMU_Q_c2c1.slerp(mConfidence, Camera_Q_c2c1);
+        // fuse_Q_c2c1 = IMU_T_c2c1.unit_quaternion();
 
         // fuse V
         Eigen::Vector3d fuse_V;
@@ -236,8 +249,6 @@ bool Frontend::Track() {
         last_imu_v = fuse_V;
         last_imu_R = imu_integ.GetR();
     }
-
-
 
     // LOG(INFO) << "Current Pose = \n" << current_frame_->Pose().matrix();
 
@@ -318,24 +329,25 @@ int Frontend::TriangulateNewPoints()
         if (current_frame_->features_left_[i]->map_point_.expired() &&
             current_frame_->features_right_[i] != nullptr) 
         {    
-            if (current_frame_->features_left_[i]->track_cnt<4)
+            if (current_frame_->features_left_[i]->track_cnt<4)  //不稳定的点不三角化
                 continue;
             //  计算深度
             float disparity = current_frame_->features_left_[i]->position_.pt.x -
                     current_frame_->features_right_[i]->position_.pt.x;
-            if (disparity < 2) 
+            if (disparity < 2.2f) 
                 continue;
             double depth = camera_left_->fx_ * camera_left_->baseline_ / disparity;
             // if(depth > 60*camera_left_->baseline_ ) {
             //     continue;
             // }
-            // Vec3 pworld = Vec3::Zero();
             Vec3 pworld = camera_left_->pixel2camera(
-                    Vec2(current_frame_->features_left_[i]->position_.pt.x,
-                        current_frame_->features_left_[i]->position_.pt.y),
-                        depth);
+                Vec2(current_frame_->features_left_[i]->position_.pt.x,
+                    current_frame_->features_left_[i]->position_.pt.y),
+                    depth);
+
+            // Vec3 pworld = Vec3::Zero();
             // if (triangulation(poses, points, pworld) && pworld[2] > 0) {
-            if(pworld[2] > 0) {
+            if(pworld[2] > 0.1) {
                 auto new_map_point = MapPoint::CreateNewMappoint();
                 pworld = current_pose_Twc * pworld;
                 new_map_point->SetPos(pworld);
@@ -349,13 +361,145 @@ int Frontend::TriangulateNewPoints()
             }
         }
     }
-    //todo: try to triangulate far away point by find more match in active frame
-    // std::unordered_map<unsigned long, Frame::Ptr> akf = map_->GetActiveKeyFrames();
+    // todo: try to triangulate far away point by find more match in active frame
+    // std::unordered_map<unsigned long, MapPoint::Ptr> akf = map_->GetActiveMapPoints();
+    // std::cout << "ActiveMapPoints size is : " << akf.size() << std::endl;
+
     LOG(INFO) << "new landmarks: " << cnt_triangulated_pts;
     return cnt_triangulated_pts;
 }
 
-int Frontend::EstimateCurrentPose_Eigen()
+int Frontend::EstimateCurrentPose_Eigen_GN()
+{
+    const int iterations = 10;
+    const double eps = 1e-6;
+    double cost = 0, lastCost = 0;
+    //prepare data
+    SE3 pose = current_frame_->Pose();
+    Mat33 cam_K = camera_left_->K();
+    double fx = cam_K(0, 0);
+    double fy = cam_K(1, 1);
+    double cx = cam_K(0, 2);
+    double cy = cam_K(1, 2);
+    //
+    std::vector<Eigen::Vector3d> VecPoints_3d;
+    std::vector<Eigen::Vector2d> VecPoints_2d;
+    int mp_matched_cnt = 0;
+    int inner_cnt = 0;
+    for (auto& fea: current_frame_->features_left_) {
+        if (fea->is_outlier_) {
+            continue;
+        }
+        auto mp = fea->map_point_.lock();
+        if (mp) { // if this point has been triangulated
+            Eigen::Vector3d pt3d = mp->pos_;
+            Eigen::Vector2d pt2d = Eigen::Vector2d(fea->position_.pt.x, fea->position_.pt.y);
+            VecPoints_3d.emplace_back(pt3d);
+            VecPoints_2d.emplace_back(pt2d);
+            mp_matched_cnt++;
+        }
+    }
+    // check
+    // if(mp_matched_cnt < 12) {
+    //     LOG(WARNING) << "mp_matched_cnt is not enough!" ;
+    //     return 1;
+    // }
+    //iteration optimation begin
+    for (int iter = 0; iter < iterations; iter++) {
+        Eigen::Matrix<double, 6, 6> H = Eigen::Matrix<double, 6, 6>::Zero();
+        Vec6 g = Vec6::Zero();
+        cost = 0;
+        // compute cost,计算所有点的重投影误差
+        for (int i = 0; i < VecPoints_3d.size(); i++) {
+            //先把3D点变换到当前相机坐标系下
+            Eigen::Vector3d pc = pose * VecPoints_3d[i]; // Pc = Tcw × Pw
+            double inv_z = 1.0 / pc[2];
+            double inv_z2 = inv_z * inv_z; //1/z^2
+            //然后把当前坐标系下的3D点投影到2D像素平面
+            Eigen::Vector2d proj(fx * pc[0] / pc[2] + cx, fy * pc[1] / pc[2] + cy);
+            //重投影误差
+            Eigen::Vector2d e = VecPoints_2d[i] - proj;
+            //todo:对重投影误差做Huber鲁棒核函数的操作
+            //累加每个点的重投影误差
+            cost += e.squaredNorm();
+            //计算这个点的 重投影误差 对 位姿T 的雅科比矩阵，比如 J11 是在位姿1看到了路标点P1,
+            //J11=e11/x=(e11/T1,0,e11/P1,0,0,0,0),这个是二元优化的雅科比,大小和参与优化的位姿和看到的路标点数据有关
+            //但在这里我们只需要优化一个位姿，那就是当前位姿，
+            //e11=e1/T1,这个矩阵大小固定 2x6 ，这个是一元优化的雅科比
+            Eigen::Matrix<double, 2, 6> J;
+            J << -fx * inv_z,
+                0,
+                fx * pc[0] * inv_z2,
+                fx * pc[0] * pc[1] * inv_z2,
+                -fx - fx * pc[0] * pc[0] * inv_z2,
+                fx * pc[1] * inv_z,
+                0,
+                -fy * inv_z,
+                fy * pc[1] * inv_z2,
+                fy + fy * pc[1] * pc[1] * inv_z2,
+                -fy * pc[0] * pc[1] * inv_z2,
+                -fy * pc[0] * inv_z;
+            // H * delta_x = g
+            // J(x).transpose * J(x) * delta_x = -J(x).transpose * error
+            H += J.transpose() * J;
+            g += -J.transpose() * e;
+        }
+        // dx是这次迭代计算的增量，也是我们根据李代数扰动模型计算的雅科比，得到的李代数增量
+        Vec6 dx;
+        dx = H.ldlt().solve(g);
+        // check
+        if (isnan(dx[0])) {
+            // std::cout << "result is nan!" << std::endl;
+            LOG(ERROR)<< "result is nan!" ;
+            break;
+        }
+        // check
+        if (iter > 0 && cost >= lastCost) {
+            // cost increase, update is not good
+            LOG(ERROR)<< "cost increase, update is not good!" ;
+            // std::cout << "cost: " << cost << ", last cost: " << lastCost << std::endl;
+            break;
+        }
+        // update your estimation
+        pose = Sophus::SE3d::exp(dx) * pose;
+        lastCost = cost;
+        // cout
+        // std::cout << "iteration " << iter << " cost=" << std::setprecision(12) << cost << std::endl;
+        // printf("dx.norm() is %f.\n", dx.norm());
+        if (dx.norm() < eps) {
+            // 当增量几乎不再变化的时候，converge
+            break;
+        }
+    }
+
+    // outliner rejection
+    const double chi2_th = 5.991; //卡方检验
+    for (auto& fea: current_frame_->features_left_) {
+        auto mp = fea->map_point_.lock();
+        if(mp) {
+            Eigen::Vector2d pt2d_obs = Eigen::Vector2d(fea->position_.pt.x, fea->position_.pt.y);
+            Eigen::Vector2d pt2d_reproject = camera_left_->world2pixel(mp->pos_, pose);
+            Eigen::Vector2d delta = ( pt2d_reproject - pt2d_obs );
+            // A*A = |A|*|A|*cos(0) = |A|^2 = (x^2 + y^2)
+            double error2 = delta.dot ( delta );
+            if ( error2 > chi2_th ) {
+                fea->is_outlier_ = true;
+                fea->map_point_.reset();
+            }
+            else{
+                fea->is_outlier_ = false;
+                inner_cnt++;
+            }
+        }
+    }
+    LOG(INFO) << "mp_matched_cnt is : " << mp_matched_cnt << ". inner_cnt is : " << inner_cnt;
+    //update current pose
+    current_frame_->SetPose(pose);
+    //TODO:其实可以对内点进行一次优化，改善一下点的位置，或者考虑做一个深度滤波器？
+    return inner_cnt;
+}
+
+int Frontend::EstimateCurrentPose_Eigen_LM()
 {
     const int iterations = 10;
     const double eps = 1e-6;
@@ -376,6 +520,8 @@ int Frontend::EstimateCurrentPose_Eigen()
     int mp_matched_cnt = 0;
     int inner_cnt = 0;
     for (auto& fea: current_frame_->features_left_) {
+        if(fea->is_outlier_)
+            continue;
         auto mp = fea->map_point_.lock();
         if (mp) { // if this point has been triangulated
             Eigen::Vector3d pt3d = mp->pos_;
@@ -791,19 +937,18 @@ int Frontend::DetectFeatures() {
     // cv::imshow("mask",mask);
     std::vector<cv::Point2f> keypoints;
     keypoints.clear();
-    Eigen::Vector2d th(38, 19);
-    GridFastDetector(current_frame_->left_img_, keypoints, mask, th, 30);
-    // int feat_num = 200 - current_frame_->features_left_.size();
+    // Eigen::Vector2d th(40, 20);
+    // GridFastDetector(current_frame_->left_img_, keypoints, mask, th, 30);
+    int feat_num = 200 - current_frame_->features_left_.size();
     // if (feat_num<0) {
     //     LOG(ERROR) << "current_frame_->features_left_.size() is : " << current_frame_->features_left_.size();
     //     LOG(ERROR) << "feat_num<0!";
     //     feat_num=1;
     // }
-    // cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
-    // if (feat_num>0)
-    // {
-    //     cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
-    // }
+    if (feat_num>0)
+    {
+        cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
+    }
     
     int cnt_detected = 0;
     for (auto &kp : keypoints) {
@@ -948,6 +1093,8 @@ int Frontend::FindFeaturesInRight()
     }
     // todo : 学VINS ，双向光流验证？ 不过要考虑时间效率问题
 
+    reduceVector(current_frame_->features_left_, status); //删除左目没匹配上的特征，但有没有可能这特征关联了上一帧的某一个特征？完全有可能
+
     int num_good_pts = 0;
     for (size_t i = 0; i < status.size(); ++i) {
         if (status[i]) {
@@ -956,9 +1103,10 @@ int Frontend::FindFeaturesInRight()
             feat->is_on_left_image_ = false;
             current_frame_->features_right_.push_back(feat);
             num_good_pts++;
-        } else {
-            current_frame_->features_right_.push_back(nullptr);
         }
+        // else {
+        //     current_frame_->features_right_.push_back(nullptr);
+        // }
     }
 
     #if DEBUG
@@ -1042,6 +1190,7 @@ bool Frontend::BuildInitMap() {
             for(auto imu_tmp : current_frame_->mvImuDatas){
                 imu_integ.InitIMU(imu_tmp);
             }
+            std::cout << "wait imu init." << std::endl;
             return false;
         }
         

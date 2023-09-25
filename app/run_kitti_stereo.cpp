@@ -14,7 +14,7 @@
 using namespace std;
 
 // DEFINE_string(config_file, "./config/default.yaml", "config file path");
-std::string config_file_path = "../config/default.yaml";
+std::string config_file_path = "../config/kitti_default.yaml";
 
 void LoadImages(const string &strPathToSequence, vector<string> &vstrImageLeft,
                 vector<string> &vstrImageRight, vector<double> &vTimestamps);

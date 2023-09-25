@@ -32,15 +32,19 @@ class IMUIntegration {
         // {
         //     /* code */
         // }
+
+        static Eigen::Vector3d sum_acc, sum_gyro;
         if (cnt < 200)
         {
-            // last_gyro_ += imu.gyro_;
-            // last_acc_ += imu.acce_;
+            sum_acc += imu.acce_;
+            sum_gyro += imu.gyro_;
             cnt++;
             return;
         }
         
-        
+        // ba_ = sum_acc / cnt;
+        ba_ = {0,0,0};
+        bg_ = sum_gyro / (float)cnt;
         std::cout << "gravity is : " << gravity_.transpose() << std::endl;
         std::cout << "ba_ is : " << ba_.transpose() << std::endl;
         std::cout << "bg_ is : " << bg_.transpose() << std::endl;

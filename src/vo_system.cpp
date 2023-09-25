@@ -15,19 +15,20 @@ static const double alpha = 0;
 VisualOdometry::VisualOdometry(std::string &config_path)
     : config_file_path_(config_path) {}
 
-bool VisualOdometry::Init() {
-    // read from config file
-    bool success = ParameterSet();
-    if(!success) {
-        return false;
-    }
-
+bool VisualOdometry::Init() 
+{
     // create components and links
     frontend_ = Frontend::Ptr(new Frontend);
     // backend_ = Backend::Ptr(new Backend);
     map_ = Map::Ptr(new Map);
     viewer_ = Viewer::Ptr(new Viewer);
     //loop
+
+    // read from config file
+    bool success = ParameterSet();
+    if(!success) {
+        return false;
+    }
 
     frontend_->SetBackend(backend_);
     frontend_->SetMap(map_);
@@ -132,10 +133,29 @@ bool VisualOdometry::ParameterSet()
     std::cout<< "Camera D is: " << cv_D << std::endl;
     std::cout<< "Camera baseline is: " << base_line << std::endl;
 
+    int use_imu = fsSettings["imu"];
+    printf("USE_IMU: %d\n", use_imu);
+    if (use_imu)
+    {
+        cv::Mat cv_T;
+        fsSettings["body_T_cam0"] >> cv_T;
+        Eigen::Matrix4d T;
+        cv::cv2eigen(cv_T, T);
+        Eigen::Matrix3d RIC;
+        Eigen::Vector3d TIC;
+        RIC = (T.block<3, 3>(0, 0));
+        TIC = (T.block<3, 1>(0, 3));
+        std::cout<< "imu to camera RIC is: " << RIC << std::endl;
+        std::cout<< "imu to camera TIC is: " << TIC.transpose() << std::endl;
+
+        frontend_->SetUseIMU(use_imu);
+        frontend_->SetTic(RIC, TIC);
+    }
+
     fsSettings.release();
     printf("Parameter Set success. \n");
     return true;
-} 
+}
 
 // void VisualOdometry::Run() {
 //     while (1) {

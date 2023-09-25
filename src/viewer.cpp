@@ -55,7 +55,7 @@ void Viewer::ThreadLoop() {
 
     pangolin::OpenGlRenderState vis_camera(
         pangolin::ProjectionMatrix(1024, 768, 500, 500, 512, 384, 0.1, 1000),
-        pangolin::ModelViewLookAt(-3, 0, 0, 0, 0, 0, 0.0, -1.0, 0.0)
+        pangolin::ModelViewLookAt(-3, -2, -1, 0, 0, 0, 0.0, -1.0, 0.0)
         );    
 
     // Add named OpenGL viewport to window and provide 3D Handler

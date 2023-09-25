@@ -21,7 +21,7 @@ enum class FrontendStatus { INITING, TRACKING_GOOD, TRACKING_BAD, LOST };
  * 估计当前帧Pose，在满足关键帧条件时向地图加入关键帧并触发优化
  */
 class Frontend {
-   public:
+public:
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW;
     typedef std::shared_ptr<Frontend> Ptr;
 
@@ -48,7 +48,18 @@ class Frontend {
         camera_left_ = left;
     }
 
-   private:
+    void SetTic(const Eigen::Matrix3d &Ric, const Eigen::Vector3d &tic)
+    {
+        T_ic_ = SE3(Ric, tic);
+    }
+
+    void SetUseIMU(int use_imu)
+    {
+        if(use_imu)
+            USE_IMU = true;
+    }
+
+private:
     /**
      * Track in normal mode
      * @return true if success
@@ -74,7 +85,8 @@ class Frontend {
      * @return num of inliers
      */
     int EstimateCurrentPose();
-    int EstimateCurrentPose_Eigen();
+    int EstimateCurrentPose_Eigen_GN();
+    int EstimateCurrentPose_Eigen_LM();
     // int EstimateCurrentPose_WithIMU_Ceres();
     /**
      * set current frame as a keyframe and insert it into backend
@@ -145,7 +157,7 @@ class Frontend {
 
     bool USE_GNSS = false;
     bool USE_ODOM = false;
-    bool USE_IMU = true;
+    bool USE_IMU = false;
     bool is_imu_ok = false;
 
     Vec3 last_imu_p;
@@ -167,7 +179,7 @@ class Frontend {
     int num_features_tracking_ = 50;
     int num_features_tracking_bad_ = 20;
     int num_features_needed_for_keyframe_ = 80;
-    const int MIN_DIS = 20;
+    const int MIN_DIS = 30;
 
     // utilities
     // cv::Ptr<cv::GFTTDetector> gftt_;  // feature detector in opencv

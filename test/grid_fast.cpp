@@ -93,7 +93,7 @@ void GridFastDetector(
 
     cv::Size win_size = cv::Size(5, 5);
     cv::Size zero_zone = cv::Size(-1, -1);
-    cv::TermCriteria term_crit = cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 20, 0.001);
+    cv::TermCriteria term_crit = cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 10, 0.01);
 
     for (size_t i = 0; i < init_Pixels.size(); i++) {
         kps.push_back(init_Pixels.at(i).pt);
