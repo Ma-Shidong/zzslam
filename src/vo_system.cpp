@@ -157,28 +157,43 @@ bool VisualOdometry::ParameterSet()
     return true;
 }
 
-// void VisualOdometry::Run() {
-//     while (1) {
-//         LOG(INFO) << "VO is running";
-//         if (Step() == false) {
-//             break;
-//         }
+// void VisualOdometry::SaveKeyFrameTrajectory(const std::string &path)
+// {
+//     char *filename = const_cast<char *>(path.c_str());
+//     std::cout << path << std::endl;
+//     FILE *fd;
+//     /*! check if exist */
+//     if(access(filename,F_OK) == 0)
+//     {
+//         remove(filename);
 //     }
-//     backend_->Stop();
-//     viewer_->Close();
-//     LOG(INFO) << "VO exit";
-// }
+//     /*! creat and opne */
+//     fd = fopen(filename,"a+");
+//     if(fd == NULL)
+//     {
+//         std::cout << "open file error" << std::endl;
+//         return;
+//     }
+//     std::unordered_map<unsigned long, Frame::Ptr> vKeyFramePoses;
+//     vKeyFramePoses = map_->GetAllKeyFrames();
+//     std::ofstream f;
+//     f.open(path.c_str(), std::ios_base::app);
+//     std::cout << " vecVIO_Poses.size() is : " << vecVIO_Poses.size() << std::endl;
+//     for(auto it : vecVIO_Poses)
+//     {
+//         // Frame::Ptr pKF_pose_ = it->second;
+//         double time_stamp = it.time;
+//         // SE3 Twc = it.second; //Twc
+//         Eigen::Vector3d twc = it.vio_twc;
+//         Eigen::Quaterniond q = it.vio_qwc;
+//         // Eigen::Matrix3d Rwc = Twc.rotationMatrix();
+//         // Eigen::Vector3d RPY = Converter::RotationToEuler(Rwc)*ARC_TO_DEG;
+//         f << std::fixed <<std::setprecision(6) << time_stamp << " " <<twc(0) << " " << twc(1) << " " << twc(2) << " " 
+//                         << q.x() << " " << q.y() << " " << q.z() << " " << q.w() << std::endl;
+//     }
+//     f.close();
+//     std::cout << "SaveKeyFrameTrajectory Done!" << std::endl;
+// } 
 
-// bool VisualOdometry::Step() {
-//     Frame::Ptr new_frame = dataset_->NextFrame();
-//     if (new_frame == nullptr) return false;
-//     auto t1 = std::chrono::steady_clock::now();
-//     bool success = frontend_->AddFrame(new_frame);
-//     auto t2 = std::chrono::steady_clock::now();
-//     auto time_used =
-//         std::chrono::duration_cast<std::chrono::duration<double>>(t2 - t1);
-//     LOG(INFO) << "VO cost time: " << time_used.count() << " seconds.";
-//     return success;
-// }
 
 }  // namespace myslam

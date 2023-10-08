@@ -129,9 +129,14 @@ int main(int argc, char **argv)
     cv::Mat mask;
     mask.create(orin_img.rows, orin_img.cols, CV_8UC1);
     mask.setTo(255);
-    Eigen::Vector2d th(38, 19);
+    Eigen::Vector2d th(40, 20);
     std::vector<cv::Point2f> img_kps;
     GridFastDetector(out_img, img_kps, mask, th, 30);
+
+    // 1，在初始化的时候，先分好格子，grid_init();  这个只需要运行一次
+    // 2, 写好对每个格子的处理函数
+    // 3，parrale_for
+    // 4, 后处理
 
     cv::imshow("orin_img", orin_img);
     cv::imshow("out_img", out_img);

@@ -50,6 +50,8 @@ class VisualOdometry {
      */
     bool ParameterSet();
 
+    // void SaveKeyFrameTrajectory(const std::string &path);
+    
     /// 获取前端状态
     FrontendStatus GetFrontendStatus() const { return frontend_->GetStatus(); }
 
