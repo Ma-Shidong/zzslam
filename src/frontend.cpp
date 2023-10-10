@@ -32,9 +32,9 @@ Frontend::Frontend() {
     // 0, -1, 0; //z=-y
     // t_ic << 0.01602, 0.03022, -0.0074;  //d455
     // R_ic <<  //feyman
-    // -1, 0, 0,  //x=z
-    // 0, -1, 0, //y=-x
-    // 0, 0, 1; //z=-y
+    // -1, 0, 0,  //x=-x
+    // 0, -1, 0, //y=-y
+    // 0, 0, 1; //z=z
     // t_ic << 0.013606, -0.001586, -0.024862;  //feyman
     // SE3 T_ic_tmp(R_ic, t_ic);
     // T_ic_ = T_ic_tmp;
@@ -249,6 +249,18 @@ bool Frontend::Track() {
         last_imu_v = fuse_V;
         last_imu_R = imu_integ.GetR();
     }
+
+    if (USE_GNSS)
+    {
+        //check gnss data is ok , check rkt status and obeserverd statelite number
+
+        // if gnss is ok
+        // fuse pvq
+        // error state from vio_pose and rtk pose
+        // update pvq
+        
+    }
+    
 
     // LOG(INFO) << "Current Pose = \n" << current_frame_->Pose().matrix();
 

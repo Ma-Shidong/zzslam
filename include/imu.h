@@ -63,13 +63,19 @@ class IMUIntegration {
         std::cout << "init roll is : " << roll*180/CV_PI << std::endl;
         std::cout << ", init pitch is : " << pitch*180/CV_PI << std::endl;
         std::cout << ", init yaw is : " << yaw*180/CV_PI << std::endl;
+        // ypr
+        Eigen::Matrix3d R_Init;  // Rwc0
+        R_Init = Eigen::AngleAxisd(0, Eigen::Vector3d::UnitZ()) *
+                Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
+                Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX());
         //
-        // Eigen::Matrix3d R_Init;
-        // R_Init = Eigen::AngleAxisd(0, Eigen::Vector3d::UnitZ()) *
-        //         Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
-        //         Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX());
-        //
-        R_ = SO3(Init_q); //update R
+        Eigen::Matrix3d R_tmp;
+        R_tmp << 0,-1,0,
+            1,0,0,
+            0,0,1;
+        R_Init = R_tmp*R_Init;
+        // R_ = SO3(Init_q); //update R
+        R_ = SO3(R_Init); //update R
         // Q_ = Init_q;
         v_ = Vec3::Zero();
         p_ = Vec3::Zero();
