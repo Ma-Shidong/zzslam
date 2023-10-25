@@ -83,7 +83,22 @@ SE3 VisualOdometry::TrackStereo(Multi_Sensor_Data data_input_)
 
     // track
     SE3 tcw_ = frontend_->AddFrame(new_frame);
-    LOG(INFO) << "vo cost : " << t1.toc() << "ms";
+
+    // double cost_time = t1.toc();
+    // static int cnt = 0;
+    // static double acc_time = 0;
+    // double average_time = 0;
+    // static double max_time = -9999;
+    // cnt++;
+    // acc_time += cost_time;
+    // average_time = acc_time/cnt;
+    // if (cost_time>max_time)
+    // {
+    //     max_time=cost_time;
+    // }
+    // LOG(INFO) << "vo cost : " << cost_time << "ms";
+    // LOG(INFO) << "vo max_time : " << max_time << "ms";
+    // LOG(INFO) << "vo average_time : " << average_time << "ms";
     // cv::waitKey(0);
     return tcw_;
 } 

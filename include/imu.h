@@ -97,6 +97,11 @@ class IMUIntegration {
         v_ = V_up;
     }
 
+    void Update_R(const SO3 &R_up)
+    {
+        R_ = R_up;
+    }
+
     void Reset_PVQ()
     {
         Eigen::Quaterniond q0(1,0,0,0);

@@ -155,18 +155,27 @@ private:
     std::shared_ptr<Backend> backend_ = nullptr;
     std::shared_ptr<Viewer> viewer_ = nullptr;
 
-    bool USE_GNSS = false;
+    bool USE_GNSS = true;
     bool USE_ODOM = false;
     bool USE_IMU = false;
+
     bool is_imu_ok = false;
+    bool is_rtk_aligen = false;
+    bool is_rtk_update_map = false;
 
     Vec3 last_imu_p;
     Vec3 last_imu_v;
     SO3 last_imu_R;
     // Vec3 last_gyro_, last_acc_;
 
+    Vec3 X_;
+    double yaw_;
+    // Mat33 K;
+
     IMUIntegration imu_integ;
-    SE3 T_ic_; // T camera to imu
+    SE3 T_ic_; // T base imu to camera
+    SE3 T_OG_; // T base local rtk to glolb rtk 
+    SE3 T_RC_; // T base rtk to camera
     SE3 relative_motion_;  // 当前帧与上一帧的相对运动，用于估计当前帧pose初值
 
     int tracking_inliers_ = 0;  // inliers, used for testing new keyframes

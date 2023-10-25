@@ -98,6 +98,15 @@ void Viewer::ThreadLoop() {
             // cv::Mat img = PlotFrameImage();
             // cv::imshow("image", img);
             // cv::waitKey(1);
+
+            // if (current_frame_->GPS_msg[3]==4) //rtk
+            // {
+            //     rtk_pose.push_back(Eigen::Vector3d(
+            //         current_frame_->GPS_msg[0], 
+            //         current_frame_->GPS_msg[1], 
+            //         current_frame_->GPS_msg[2]));
+            // }
+            
         }
         //draw trajectory
         // static Eigen::Vector3d last_xyz = {0,0,0}; 
@@ -112,7 +121,33 @@ void Viewer::ThreadLoop() {
         //     glEnd();
         //     last_xyz = cur_xyz;
         // }
+
+        // draw rtk pose
+        if(1)
+        {
+            glPointSize(4);
+            glBegin(GL_POINTS);
+            for (auto rtk_tmp : rtk_pose)
+            {
+                glColor3f(green[0], green[1], green[2]);
+                glVertex3d(rtk_tmp[0], rtk_tmp[1], rtk_tmp[2]);
+            }
+            glEnd();
+        }
         
+        // draw fuse pose
+        if(1)
+        {
+            glPointSize(4);
+            glBegin(GL_POINTS);
+            for (auto fuse_tmp : fuse_pose)
+            {
+                glColor3f(red[0], red[1], red[2]);
+                glVertex3d(fuse_tmp[0], fuse_tmp[1], fuse_tmp[2]);
+            }
+            glEnd();
+        }
+
         if (map_ && menuShowPoints) {
             DrawMapPoints();
         }

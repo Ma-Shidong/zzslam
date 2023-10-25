@@ -31,6 +31,16 @@ class Viewer {
     // 增加一个当前帧
     void AddCurrentFrame(Frame::Ptr current_frame);
 
+    void AddRTKPose(Eigen::Vector3d rtk_pose_input)
+    {
+        rtk_pose.emplace_back(rtk_pose_input);
+    }
+    
+    void AddFusePose(Eigen::Vector3d fuse_pose_input)
+    {
+        fuse_pose.emplace_back(fuse_pose_input);
+    }
+
     // 更新地图
     void UpdateMap();
 
@@ -60,6 +70,8 @@ class Viewer {
     bool map_updated_ = false;
 
     // std::vector<SE3> all_kf_pose;
+    std::vector<Eigen::Vector3d> rtk_pose;
+    std::vector<Eigen::Vector3d> fuse_pose;
 
     std::mutex viewer_data_mutex_;
 };

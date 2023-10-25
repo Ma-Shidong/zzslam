@@ -22,15 +22,17 @@ Frontend::Frontend() {
     // gftt_ = cv::GFTTDetector::create(num_features_, 0.01, 20);
     // num_features_init_ = Config::Get<int>("num_features_init");
     // num_features_ = Config::Get<int>("num_features");
+    // pose_odom.clear();
+    // pose_rtk.clear();
 
-    // Eigen::Matrix3d R_ic = Eigen::Matrix3d::Identity();
-    // Eigen::Matrix3d R_ic; //d455
-    // Eigen::Vector3d t_ic;
-    // R_ic << 
-    // 0, 0, 1,  //x=z
-    // -1, 0, 0, //y=-x
-    // 0, -1, 0; //z=-y
-    // t_ic << 0.01602, 0.03022, -0.0074;  //d455
+    Eigen::Matrix3d R_rc = Eigen::Matrix3d::Identity();
+    Eigen::Vector3d t_rc; 
+    R_rc << 
+    0, 0, 1,
+    -1, 0, 0,
+    0, -1, 0;
+    t_rc << 0.2, 0.0, 0.0;  
+    T_RC_  = SE3(R_rc, t_rc);
     // R_ic <<  //feyman
     // -1, 0, 0,  //x=-x
     // 0, -1, 0, //y=-y
@@ -55,6 +57,73 @@ void reduceVector(std::vector<std::shared_ptr<Feature>> &v, std::vector<uchar> s
         if (status[i])
             v[j++] = v[i];
     v.resize(j);
+}
+
+Eigen::Vector3d R2rpy(const Eigen::Matrix3d &R_input)
+{
+    double roll, pitch, yaw; // 定义欧拉角
+    // 计算欧拉角，使用 atan2 的原因是为了保证计算的结果在 -pi 到 pi 之间
+    pitch = asin(-R_input(2, 0));
+    roll = atan2(R_input(2, 1), R_input(2, 2));
+    yaw = atan2(R_input(1, 0), R_input(0, 0));
+
+    return {roll, pitch, yaw};
+}
+
+void icp_nonlinear_eigen(const std::vector<Eigen::Vector3d> &pts_odom,
+                        const std::vector<Eigen::Vector3d> &pts_rtk,
+                        Sophus::SE3d &T_OG_estimate)
+{
+  const int iterations = 10;
+  double cost = 0, lastCost = 0;
+  Sophus::SE3d T_OG;
+  typedef Eigen::Matrix<double, 6, 1> Vector6d;
+
+  for (int iter = 0; iter < iterations; iter++) {
+    Eigen::Matrix<double, 6, 6> H = Eigen::Matrix<double, 6, 6>::Zero();
+    Vector6d b = Vector6d::Zero();
+    cost = 0;
+    // compute cost
+    for (size_t i = 0; i < pts_odom.size(); i++)
+    {
+      Eigen::Vector3d pts2_predict = T_OG * pts_rtk[i];
+      Eigen::Vector3d e =  pts_odom[i] - pts2_predict;
+      cost += e.squaredNorm();
+
+      Eigen::Matrix<double, 3, 6> J;
+
+      J.block<3, 3>(0, 0) = -Eigen::Matrix3d::Identity();
+      J.block<3, 3>(0, 3) = Sophus::SO3d::hat(pts2_predict);
+
+      H += J.transpose() * J;
+      b += -J.transpose() * e;
+    }
+    Vector6d dx;
+    dx = H.ldlt().solve(b);
+    
+    if (isnan(dx[0])) {
+      std::cout << "result is nan!" << std::endl;
+      break;
+    }
+
+    if (iter > 0 && cost >= lastCost) {
+      // cost increase, update is not good
+      std::cout << "cost: " << cost << ", last cost: " << lastCost << std::endl;
+      break;
+    }
+
+    // update your estimation
+    T_OG = Sophus::SE3d::exp(dx) * T_OG;
+    lastCost = cost;
+
+    std::cout << "iteration " << iter << " cost=" << std::setprecision(12) << cost << std::endl;
+    if (dx.norm() < 1e-6) {
+      // converge
+      break;
+    }
+  }
+
+  T_OG_estimate = T_OG;
 }
 
 bool Frontend::inBorder(const cv::Point2f &pt)
@@ -107,6 +176,7 @@ bool Frontend::Track() {
             imu_integ.Update_Position(last_imu_p);
             // std::cout << "last_imu_v is : " << last_imu_v.transpose() << std::endl;
             imu_integ.Update_Velocty(last_imu_v);
+
             for(auto imu_tmp : current_frame_->mvImuDatas)
             {
                 imu_integ.AddIMU(imu_tmp);
@@ -172,7 +242,7 @@ bool Frontend::Track() {
         // tracking_inliers_ = EstimateCurrentPose_WithIMU_Ceres();
         // printf("EstimateCurrentPose cost %f ms.\n", t_1.toc());
     }
-    LOG(INFO) << "tracking_inliers_ is : " << tracking_inliers_;
+    // LOG(INFO) << "tracking_inliers_ is : " << tracking_inliers_;
 
     //
     mConfidence = tracking_inliers_*0.01;  //10=0.1, 100=1
@@ -184,9 +254,8 @@ bool Frontend::Track() {
         mConfidence=0.0;
     }
     
+    double img_dt = current_frame_->time_stamp_ - last_frame_->time_stamp_;
     if(USE_IMU && is_imu_ok) {
-
-        double img_dt = current_frame_->time_stamp_ - last_frame_->time_stamp_;
         // if (img_dt > 0.05) //50ms
         // {
         //     std::cout << "img_dt is : " << img_dt << std::endl;
@@ -252,16 +321,217 @@ bool Frontend::Track() {
 
     if (USE_GNSS)
     {
-        //check gnss data is ok , check rkt status and obeserverd statelite number
+        // static int rtk_cnt = 0 ; 
+        static bool is_rtk_init = false;
+        Eigen::Vector3d t_wrc;
+        double deleta_yaw = 0;
 
-        // if gnss is ok
-        // fuse pvq
-        // error state from vio_pose and rtk pose
-        // update pvq
-        
+        if (is_rtk_init)
+        {
+            // predict 
+            // tc1c2 = twc2 - twc1 //高中向量的减法
+            Vec3 delta_X = current_frame_->Pose().inverse().translation() - last_frame_->Pose().inverse().translation();
+
+            // Rc1c2 = Rc1w * Rwc2
+            // SO3 delta_Rc1c2 = last_frame_->Pose().so3() * current_frame_->Pose().so3().inverse();  
+            // SO3 delta_Rr1r2 = T_RC_.so3() * delta_Rc1c2 * T_RC_.so3().inverse();
+            SO3 Rwr1 = last_frame_->Pose().so3().inverse() * T_RC_.so3().inverse(); //Rwr，这里认为 Rwc 就是 Rwr
+            SO3 Rwr2 = current_frame_->Pose().so3().inverse() * T_RC_.so3().inverse(); //Rwr，这里认为 Rwc 就是 Rwr
+
+            Vec3 last_rpy = R2rpy(Rwr1.matrix());
+            Vec3 cur_rpy = R2rpy(Rwr2.matrix());
+            double last_camera_yaw = last_rpy[2]; //Rwr1
+            double cur_camera_yaw = cur_rpy[2]; //Rwr2
+            deleta_yaw = cur_camera_yaw - last_camera_yaw;
+            printf("deleta_yaw is %f, last_camera_yaw is %f, cur_camera_yaw is %f.\n", 
+                    deleta_yaw*180/CV_PI, 
+                    last_camera_yaw*180/CV_PI, 
+                    cur_camera_yaw*180/CV_PI);
+            
+            yaw_ += deleta_yaw;
+            X_ += delta_X;
+            // X_[0] += delta_x_norm * cos(yaw_);
+            // X_[1] += delta_x_norm * sin(yaw_);
+            // X_[2] = delta_X[2];
+
+        }
+
+        //check gnss data is ok , check rkt status and obeserverd statelite number
+        if (current_frame_->GPS_msg[3] == 4)
+        {
+            // // debug
+            // printf("RTK msg x: %f, y: %f, z: %f, pose_type: %f.\n",
+            //     current_frame_->GPS_msg[0],
+            //     current_frame_->GPS_msg[1],
+            //     current_frame_->GPS_msg[2],
+            //     current_frame_->GPS_msg[3]);
+            
+            // if gnss is ok
+            if (is_rtk_aligen) 
+            {
+                static double rtk_init_h = 0;
+                // static SE3 Last_Twc_of_Rtk;
+                static Eigen::Vector3d last_twrc;
+                if (!is_rtk_init)
+                {
+                    rtk_init_h = current_frame_->GPS_msg[2] - current_frame_->Pose().inverse().translation()[2];
+                    is_rtk_init = true;
+
+                    // Eigen::Vector3d last_rtk_pose = {last_frame_->GPS_msg[0], last_frame_->GPS_msg[1], last_frame_->GPS_msg[2] - rtk_init_h};
+                    Eigen::Vector3d rtk_pose = {current_frame_->GPS_msg[0], current_frame_->GPS_msg[1], current_frame_->GPS_msg[2] - rtk_init_h};
+                    Eigen::Vector3d t_wr =  T_OG_ * rtk_pose; //twc //把rtk的ntr数据转换到local W下
+                    SO3 Rwc = current_frame_->Pose().inverse().so3(); //Rwc
+                    SO3 Rwr = Rwc * T_RC_.so3().inverse(); //Rwr，这里认为 Rwc 就是 Rwr
+                    SE3 Twr = SE3(Rwr, t_wr);
+                    SE3 Firsr_Twc_of_Rtk = Twr * T_RC_;
+                    // Last_Twc_of_Rtk = Firsr_Twc_of_Rtk;
+                    last_twrc = Firsr_Twc_of_Rtk.translation();
+                    //init X
+                    X_ = Firsr_Twc_of_Rtk.translation();
+                    // init R
+                    Vec3 init_rpy = R2rpy(Rwr.matrix());
+                    yaw_ = init_rpy[2];
+                    printf("rtk init rpy is : %f %f %f.\n", init_rpy[0], init_rpy[1], init_rpy[2]);
+                }
+                else
+                {
+                    // fuse pvq
+                    Eigen::Vector3d rtk_pose = {current_frame_->GPS_msg[0], current_frame_->GPS_msg[1], current_frame_->GPS_msg[2] - rtk_init_h};
+                    Eigen::Vector3d t_wr =  T_OG_ * rtk_pose; //twc //把rtk的ntr数据转换到local W下
+
+                    SO3 Rwc = current_frame_->Pose().inverse().so3(); //Rwc
+                    SO3 Rwr = Rwc * T_RC_.so3().inverse(); // Rwr = Rwc* Rcr
+                    SE3 Twr = SE3(Rwr, t_wr);
+                    SE3 Twc_of_Rtk = Twr * T_RC_; //Twc2
+                    t_wrc = Twc_of_Rtk.translation();
+                    
+                    // error state from vio_pose and rtk pose
+                    // 观测 - 预测  y = z - h(x)
+                    Vec3 RTK_error = Twc_of_Rtk.translation() - X_;
+                    double rtk_t_conf = 0.5*RTK_error.norm();
+                    if(rtk_t_conf > 1.0) {
+                        rtk_t_conf = 1;
+                    }
+                    else if(rtk_t_conf < 0.0) {
+                        rtk_t_conf = 0;
+                    }
+                    // std::cout << "rtk_conf is : " << rtk_conf << std::endl;
+                    
+                    // update x = x + K(z-h(x))
+                    X_ = X_ + rtk_t_conf*RTK_error;
+                    // Vec3 fuse_twc = rtk_conf*RTK_error + current_frame_->Pose().inverse().translation();
+                    // SE3 fuse_pose_Twc = SE3(Rwc, X);
+
+                    // 计算观测角度 ，delta = cur - last
+                    // Eigen::Vector3d delta_s = t_wrc - last_twrc;
+                    double delta_x = t_wrc[0] - last_twrc[0];
+                    double delta_y = t_wrc[1] - last_twrc[1];
+                    double delta_z = t_wrc[2] - last_twrc[2];
+                    double delta_xy_norm = sqrt(delta_x*delta_x + delta_y*delta_y);
+
+                    // double rtk_roll = 0;
+                    // double rtk_pitch = std::atan2(delta_z, delta_xy_norm);
+                    double rtk_yaw = std::atan2(delta_y, delta_x); // arc -3.14 ~ 3.14
+                    
+                    // SO3 R_error;
+                    double yaw_error = rtk_yaw - yaw_;
+
+                    // 根据线速度和角速度来确定rtk观测的q的置信度
+                    double rtk_q_conf = 0;
+                    // double angluar_z; // 角速度可以从 deleta_yaw / t得到
+                    // double linaer_x;  //线速度可以从 deleta_xy_norm / t得到
+                    // 根RTK跳变时不能用
+                    if (delta_xy_norm > 0.02 && delta_xy_norm < 0.2)
+                    {
+                        double delta_yaw_degree = deleta_yaw * 180 / CV_PI; //vio deleta yaw
+                        // rtk_q_conf = 0.1 * fabs(yaw_error_degree); //5° 对应0.5权重，10°对应1权重
+                        if(fabs(delta_yaw_degree) < 0.066) {
+                            rtk_q_conf = 1;
+                        }
+                    }
+                    else
+                    {
+                        rtk_q_conf = 0;
+                    }
+                    
+                    if(rtk_q_conf > 1.0) {
+                        rtk_q_conf = 1;
+                    }
+                    else if(rtk_q_conf < 0.0) {
+                        rtk_q_conf = 0;
+                    }
+                    std::cout << "rtk_q_conf is : " << rtk_q_conf << std::endl;
+                    // yaw_ = yaw_ + rtk_q_conf * yaw_error;
+                    
+                    last_twrc = t_wrc;
+                }
+            }
+            //gnss is not aligen yet
+            else
+            {   
+                static std::vector<Eigen::Vector3d> pose_odom, pose_rtk;
+                static bool is_fisrt_rtk=true;
+                static Eigen::Vector3d first_rtk_pose, first_odom_pose;
+                // try to aligen
+                // Eigen::Vector3d cur_odom_t = {current_frame_->Pose().inverse().translation()[0], current_frame_->Pose().inverse().translation()[1], 0};
+                // cur_odom_t = cur_odom_t + T_RC_.translation();
+                SE3 Twr = current_frame_->Pose().inverse() * T_RC_.inverse(); // Twr = Twc * Tcr;
+                Eigen::Vector3d cur_odom_t = Twr.translation();
+                cur_odom_t = {cur_odom_t[0], cur_odom_t[1], 0};
+                pose_odom.push_back(cur_odom_t);
+                Eigen::Vector3d cur_rtk_t = {current_frame_->GPS_msg[0], current_frame_->GPS_msg[1], 0};
+                // Eigen::Vector3d cur_rtk_t = {current_frame_->GPS_msg[0], current_frame_->GPS_msg[1], current_frame_->GPS_msg[2]};
+                pose_rtk.push_back(cur_rtk_t);
+
+                if (is_fisrt_rtk)
+                {
+                    first_rtk_pose = cur_rtk_t;
+                    first_odom_pose = cur_odom_t;
+                    is_fisrt_rtk = false;
+                }
+
+                if (cur_odom_t.norm() > 1.1)
+                {
+                    std::cout << "pose_odom size is : " << pose_odom.size() << std::endl;
+                    std::cout << "pose_rtk size is : " << pose_rtk.size() << std::endl;
+
+                    std::cout << "(cur_rtk_t - first_rtk_pose).norm() is : " << (cur_rtk_t - first_rtk_pose).norm() << std::endl;
+                    std::cout << "(cur_odom_t - first_odom_pose).norm() is : " << (cur_odom_t - first_odom_pose).norm() << std::endl;
+                    // there should be to do a init optimation
+
+                    // ICP 对齐算法
+                    icp_nonlinear_eigen(pose_odom, pose_rtk, T_OG_);
+                    Eigen::Matrix3d R = T_OG_.rotationMatrix();
+                    Eigen::Vector3d t = T_OG_.translation();
+                    std::cout << "ICP via icp_nonlinear_eigen results: " << std::endl;
+                    std::cout << "R = " << R << std::endl;
+                    std::cout << "t = " << t << std::endl;
+                    
+                    std::cout << "pose_odom[0] = " << pose_odom[0].transpose() << std::endl;
+                    std::cout << "pose_rtk[0] = " << pose_rtk[0].transpose() << std::endl;
+                    std::cout << "after aligen pose_rtk[0] = " << (T_OG_*pose_rtk[0]).transpose() << std::endl;
+
+                    // std::cout << "pose_odom[100] = " << pose_odom[100].transpose() << std::endl;
+                    // std::cout << "pose_rtk[100] = " << pose_rtk[100].transpose() << std::endl;
+                    // std::cout << "after aligen pose_rtk[100] = " << (T_OG_*pose_rtk[100]).transpose() << std::endl;
+
+                    is_rtk_aligen = true;
+                    //释放内存
+                    pose_odom.clear();
+                    pose_rtk.clear();
+                }
+            }
+        }
+
+        if(viewer_) {
+            viewer_->AddRTKPose(t_wrc);
+            // viewer_->AddRTKPose(t_wr);
+            if (is_rtk_init) {
+                viewer_->AddFusePose(X_);
+            }
+        }
     }
     
-
     // LOG(INFO) << "Current Pose = \n" << current_frame_->Pose().matrix();
 
     if (tracking_inliers_ > num_features_tracking_) {
@@ -713,6 +983,7 @@ int Frontend::EstimateCurrentPose_Eigen_LM()
         }
     }
     LOG(INFO) << "mp_matched_cnt is : " << mp_matched_cnt << ". inner_cnt is : " << inner_cnt;
+    map_->CleanMap();
     //update current pose
     current_frame_->SetPose(pose);
     //TODO:其实可以对内点进行一次优化，改善一下点的位置，或者考虑做一个深度滤波器？
@@ -800,8 +1071,8 @@ int Frontend::EstimateCurrentPose_Eigen_LM()
 // use LK flow to estimate points in the last image
 int Frontend::TrackLastFrame() 
 {
-    LOG(INFO) << "Now tracking frame id : " << current_frame_->id_ <<" ." 
-        << " And now stamp is : " << current_frame_->time_stamp_;
+    // LOG(INFO) << "Now tracking frame id : " << current_frame_->id_ <<" ." 
+    //     << " And now stamp is : " << current_frame_->time_stamp_;
 
     // Step 0 准备匹配点
     std::vector<cv::Point2f> kps_last, kps_current;
