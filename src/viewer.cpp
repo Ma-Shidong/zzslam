@@ -88,8 +88,8 @@ void Viewer::ThreadLoop() {
 
         std::unique_lock<std::mutex> lock(viewer_data_mutex_);
         if (current_frame_) {
-            for (auto& kf : all_keyframes_) {
-                DrawFrame(kf.second, blue);
+            for (auto& kf : active_keyframes_) {
+                DrawFrame(kf.second, red);
             }
             DrawCurrentFrame(current_frame_, green);
             //
@@ -323,23 +323,23 @@ void Viewer::DrawFrame(Frame::Ptr frame, const float* color) {
 }
 
 void Viewer::DrawMapPoints() {
-    glPointSize(2);
-    glBegin(GL_POINTS);
-    for (auto& landmark : all_landmarks_) {
-        auto pos = landmark.second->Pos();
-        glColor3f(black[0], black[1], black[2]);
-        glVertex3d(pos[0], pos[1], pos[2]);
-    }
-    glEnd();
-    // draw active landmarks
-    // glPointSize(3);
+    // glPointSize(2);
     // glBegin(GL_POINTS);
     // for (auto& landmark : active_landmarks_) {
     //     auto pos = landmark.second->Pos();
-    //     glColor3f(red[0], red[1], red[2]);
+    //     glColor3f(black[0], black[1], black[2]);
     //     glVertex3d(pos[0], pos[1], pos[2]);
     // }
     // glEnd();
+
+    glPointSize(2);
+    glBegin(GL_POINTS);
+    for (auto& landmark : active_landmarks_) {
+        auto pos = landmark.second->Pos();
+        glColor3f(red[0], red[1], red[2]);
+        glVertex3d(pos[0], pos[1], pos[2]);
+    }
+    glEnd();
 }
 
 }  // namespace myslam

@@ -25,10 +25,10 @@ namespace myslam {
 void Map::InsertKeyFrame(Frame::Ptr frame) {
     current_frame_ = frame;
     if (keyframes_.find(frame->keyframe_id_) == keyframes_.end()) {
-        keyframes_.insert(make_pair(frame->keyframe_id_, frame));
+        // keyframes_.insert(make_pair(frame->keyframe_id_, frame));
         active_keyframes_.insert(make_pair(frame->keyframe_id_, frame));
     } else {
-        keyframes_[frame->keyframe_id_] = frame;
+        // keyframes_[frame->keyframe_id_] = frame;
         active_keyframes_[frame->keyframe_id_] = frame;
     }
 
@@ -39,10 +39,10 @@ void Map::InsertKeyFrame(Frame::Ptr frame) {
 
 void Map::InsertMapPoint(MapPoint::Ptr map_point) {
     if (landmarks_.find(map_point->id_) == landmarks_.end()) {
-        landmarks_.insert(make_pair(map_point->id_, map_point));
+        // landmarks_.insert(make_pair(map_point->id_, map_point));
         active_landmarks_.insert(make_pair(map_point->id_, map_point));
     } else {
-        landmarks_[map_point->id_] = map_point;
+        // landmarks_[map_point->id_] = map_point;
         active_landmarks_[map_point->id_] = map_point;
     }
 }
@@ -53,32 +53,37 @@ void Map::RemoveOldKeyframe() {
     double max_dis = 0, min_dis = 9999;
     double max_kf_id = 0, min_kf_id = 0;
     auto Twc = current_frame_->Pose().inverse();
-    // Vec6 weight;
-    // weight << 4.0, 4.0, 4.0, 1.0, 1.0, 1.0;
+    Vec6 weight;
+    weight << 1,1,1,0.5,0.5,0.5; //前3维度是平移，后3维度是旋转
+    double dis_norm;
     for (auto& kf : active_keyframes_) {
         if (kf.second == current_frame_) continue;
-        // Vec6 dis_tmp = (kf.second->Pose() * Twc).log();
-        // double dis = dis_tmp.at * weight;
-        auto dis = (kf.second->Pose() * Twc).log().norm();
-        if (dis > max_dis) {
-            max_dis = dis;
+        Vec6 dis = (kf.second->Pose() * Twc).log();
+        // std::cout << "before dis is : " << dis << std::endl;
+        dis = dis.array() * weight.array();
+        // std::cout << "after dis is : " << dis << std::endl;
+        dis_norm = dis.norm();
+        // std::cout << "dis_norm is : " << dis_norm << std::endl;
+        // auto dis = (kf.second->Pose() * Twc).log().norm();
+        if (dis_norm > max_dis) {
+            max_dis = dis_norm;
             max_kf_id = kf.first;
         }
-        if (dis < min_dis) {
-            min_dis = dis;
+        if (dis_norm < min_dis) {
+            min_dis = dis_norm;
             min_kf_id = kf.first;
         }
     }
+    std::cout << "min_dis is : " << min_dis  << ". and min_kf_id is : " << min_kf_id << std::endl;
 
-    const double min_dis_th = 0.2;  // 最近阈值
-    // const double min_dis_th = 0.04; 
+    const double min_dis_th = 0.05;  // 最近阈值
     Frame::Ptr frame_to_remove = nullptr;
-    if (min_dis < min_dis_th) {
+    if (dis_norm < min_dis_th) {
         // 如果存在很近的帧，优先删掉最近的
-        frame_to_remove = keyframes_.at(min_kf_id);
+        frame_to_remove = active_keyframes_.at(min_kf_id);
     } else {
         // 删掉最远的
-        frame_to_remove = keyframes_.at(max_kf_id);
+        frame_to_remove = active_keyframes_.at(max_kf_id);
     }
 
     LOG(INFO) << "remove keyframe " << frame_to_remove->keyframe_id_;
@@ -103,12 +108,13 @@ void Map::RemoveOldKeyframe() {
 
 void Map::CleanMap() {
     int cnt_landmark_removed = 0;
-    for (auto iter = active_landmarks_.begin();
-         iter != active_landmarks_.end();) {
+    for (auto iter = active_landmarks_.begin(); iter != active_landmarks_.end();)
+    {
         if (iter->second->observed_times_ == 0) {
             iter = active_landmarks_.erase(iter);
             cnt_landmark_removed++;
-        } else {
+        }
+        else {
             ++iter;
         }
     }

@@ -238,7 +238,7 @@ bool Frontend::Track() {
     if (num_match_mpts > 12) {
         // TicToc t_1;
         // tracking_inliers_ = EstimateCurrentPose();
-        tracking_inliers_ = EstimateCurrentPose_Eigen_LM();
+        tracking_inliers_ = EstimateCurrentPose_Eigen_GN();
         // tracking_inliers_ = EstimateCurrentPose_WithIMU_Ceres();
         // printf("EstimateCurrentPose cost %f ms.\n", t_1.toc());
     }
@@ -343,10 +343,10 @@ bool Frontend::Track() {
             double last_camera_yaw = last_rpy[2]; //Rwr1
             double cur_camera_yaw = cur_rpy[2]; //Rwr2
             deleta_yaw = cur_camera_yaw - last_camera_yaw;
-            printf("deleta_yaw is %f, last_camera_yaw is %f, cur_camera_yaw is %f.\n", 
-                    deleta_yaw*180/CV_PI, 
-                    last_camera_yaw*180/CV_PI, 
-                    cur_camera_yaw*180/CV_PI);
+            // printf("deleta_yaw is %f, last_camera_yaw is %f, cur_camera_yaw is %f.\n", 
+            //         deleta_yaw*180/CV_PI, 
+            //         last_camera_yaw*180/CV_PI, 
+            //         cur_camera_yaw*180/CV_PI);
             
             yaw_ += deleta_yaw;
             X_ += delta_X;
@@ -572,10 +572,9 @@ bool Frontend::InsertKeyframe() {
     current_frame_->SetKeyFrame();
     map_->InsertKeyFrame(current_frame_);
 
-    LOG(INFO) << "Set frame " << current_frame_->id_ << " as keyframe "
-              << current_frame_->keyframe_id_;
+    LOG(INFO) << "Set frame " << current_frame_->id_ << " as keyframe " << current_frame_->keyframe_id_;
 
-    SetObservationsForKeyFrame();
+    // SetObservationsForKeyFrame();
     // detect new features
     DetectFeatures();  
     // track in right image
@@ -591,10 +590,13 @@ bool Frontend::InsertKeyframe() {
     return true;
 }
 
+// 为老的特征点添加观测
 void Frontend::SetObservationsForKeyFrame() {
     for (auto &feat : current_frame_->features_left_) {
         auto mp = feat->map_point_.lock();
-        if (mp) mp->AddObservation(feat);
+        if (mp) {
+            mp->AddObservation(feat);
+        }
     }
 }
 
@@ -633,11 +635,11 @@ int Frontend::TriangulateNewPoints()
                 auto new_map_point = MapPoint::CreateNewMappoint();
                 pworld = current_pose_Twc * pworld;
                 new_map_point->SetPos(pworld);
-                new_map_point->AddObservation(current_frame_->features_left_[i]);
-                new_map_point->AddObservation(current_frame_->features_right_[i]);
+                new_map_point->AddObservation(current_frame_->features_left_[i]); //新点加观测
+                // new_map_point->AddObservation(current_frame_->features_right_[i]);
 
                 current_frame_->features_left_[i]->map_point_ = new_map_point;
-                current_frame_->features_right_[i]->map_point_ = new_map_point;
+                // current_frame_->features_right_[i]->map_point_ = new_map_point;
                 map_->InsertMapPoint(new_map_point);
                 cnt_triangulated_pts++;
             }
@@ -1526,9 +1528,9 @@ bool Frontend::BuildInitMap() {
             pworld = current_pose_Twc * pworld;
             new_map_point->SetPos(pworld);
             new_map_point->AddObservation(current_frame_->features_left_[i]);
-            new_map_point->AddObservation(current_frame_->features_right_[i]);
+            // new_map_point->AddObservation(current_frame_->features_right_[i]);
             current_frame_->features_left_[i]->map_point_ = new_map_point;
-            current_frame_->features_right_[i]->map_point_ = new_map_point;
+            // current_frame_->features_right_[i]->map_point_ = new_map_point;
             cnt_init_landmarks++;
             map_->InsertMapPoint(new_map_point);
         }
