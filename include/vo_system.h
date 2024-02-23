@@ -5,7 +5,7 @@
 #include "common_include.h"
 #include "frontend.h"
 #include "backend.h"
-#include "viewer.h"
+// #include "viewer.h"
 #include "camera.h"
 #include "imu.h"
 
@@ -62,7 +62,7 @@ class VisualOdometry {
     Frontend::Ptr frontend_ = nullptr;
     Backend::Ptr backend_ = nullptr;
     Map::Ptr map_ = nullptr;
-    Viewer::Ptr viewer_ = nullptr;
+    // Viewer::Ptr viewer_ = nullptr;
 
     // dataset
     // Dataset::Ptr dataset_ = nullptr;

@@ -7,17 +7,17 @@
 # ENDFOREACH (test_src)
 
 
-add_executable(test_triangulation test_triangulation.cpp)
-target_link_libraries(test_triangulation zzslam ${THIRD_PARTY_LIBS})
+# add_executable(test_triangulation test_triangulation.cpp)
+# target_link_libraries(test_triangulation zzslam ${THIRD_PARTY_LIBS})
 
-add_executable(dso_point dso_point.cpp)
-target_link_libraries(dso_point ${THIRD_PARTY_LIBS})
+# add_executable(dso_point dso_point.cpp)
+# target_link_libraries(dso_point ${THIRD_PARTY_LIBS})
 
-add_executable(image_undistort image_undistort.cpp)
-target_link_libraries(image_undistort ${THIRD_PARTY_LIBS})
+# add_executable(image_undistort image_undistort.cpp)
+# target_link_libraries(image_undistort ${THIRD_PARTY_LIBS})
 
-add_executable(grid_fast grid_fast.cpp)
-target_link_libraries(grid_fast ${THIRD_PARTY_LIBS})
+# add_executable(grid_fast grid_fast.cpp)
+# target_link_libraries(grid_fast ${THIRD_PARTY_LIBS})
 
 # add_executable(sparse_ssd_match sparse_ssd_match.cpp)
 # target_link_libraries(test_triangulation zzslam ${THIRD_PARTY_LIBS})

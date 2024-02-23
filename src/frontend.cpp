@@ -11,11 +11,11 @@
 // #include "ceres_types.h"
 // #include "g2o_types.h"
 #include "map.h"
-#include "viewer.h"
+// #include "viewer.h"
 // #include "elas.h"
-// #include "imu.h"
 
 #define DEBUG 1
+
 namespace myslam {
 
 Frontend::Frontend() {
@@ -25,14 +25,15 @@ Frontend::Frontend() {
     // pose_odom.clear();
     // pose_rtk.clear();
 
-    Eigen::Matrix3d R_rc = Eigen::Matrix3d::Identity();
-    Eigen::Vector3d t_rc; 
-    R_rc << 
-    0, 0, 1,
-    -1, 0, 0,
-    0, -1, 0;
-    t_rc << 0.2, 0.0, 0.0;  
-    T_RC_  = SE3(R_rc, t_rc);
+    // Eigen::Matrix3d R_rc = Eigen::Matrix3d::Identity();
+    // Eigen::Vector3d t_rc; 
+    // R_rc << 
+    // 0, 0, 1,
+    // -1, 0, 0,
+    // 0, -1, 0;
+    // t_rc << 0.2, 0.0, 0.0;  
+    // T_RC_  = SE3(R_rc, t_rc);
+    
     // R_ic <<  //feyman
     // -1, 0, 0,  //x=-x
     // 0, -1, 0, //y=-y
@@ -57,73 +58,6 @@ void reduceVector(std::vector<std::shared_ptr<Feature>> &v, std::vector<uchar> s
         if (status[i])
             v[j++] = v[i];
     v.resize(j);
-}
-
-Eigen::Vector3d R2rpy(const Eigen::Matrix3d &R_input)
-{
-    double roll, pitch, yaw; // 定义欧拉角
-    // 计算欧拉角，使用 atan2 的原因是为了保证计算的结果在 -pi 到 pi 之间
-    pitch = asin(-R_input(2, 0));
-    roll = atan2(R_input(2, 1), R_input(2, 2));
-    yaw = atan2(R_input(1, 0), R_input(0, 0));
-
-    return {roll, pitch, yaw};
-}
-
-void icp_nonlinear_eigen(const std::vector<Eigen::Vector3d> &pts_odom,
-                        const std::vector<Eigen::Vector3d> &pts_rtk,
-                        Sophus::SE3d &T_OG_estimate)
-{
-  const int iterations = 10;
-  double cost = 0, lastCost = 0;
-  Sophus::SE3d T_OG;
-  typedef Eigen::Matrix<double, 6, 1> Vector6d;
-
-  for (int iter = 0; iter < iterations; iter++) {
-    Eigen::Matrix<double, 6, 6> H = Eigen::Matrix<double, 6, 6>::Zero();
-    Vector6d b = Vector6d::Zero();
-    cost = 0;
-    // compute cost
-    for (size_t i = 0; i < pts_odom.size(); i++)
-    {
-      Eigen::Vector3d pts2_predict = T_OG * pts_rtk[i];
-      Eigen::Vector3d e =  pts_odom[i] - pts2_predict;
-      cost += e.squaredNorm();
-
-      Eigen::Matrix<double, 3, 6> J;
-
-      J.block<3, 3>(0, 0) = -Eigen::Matrix3d::Identity();
-      J.block<3, 3>(0, 3) = Sophus::SO3d::hat(pts2_predict);
-
-      H += J.transpose() * J;
-      b += -J.transpose() * e;
-    }
-    Vector6d dx;
-    dx = H.ldlt().solve(b);
-    
-    if (isnan(dx[0])) {
-      std::cout << "result is nan!" << std::endl;
-      break;
-    }
-
-    if (iter > 0 && cost >= lastCost) {
-      // cost increase, update is not good
-      std::cout << "cost: " << cost << ", last cost: " << lastCost << std::endl;
-      break;
-    }
-
-    // update your estimation
-    T_OG = Sophus::SE3d::exp(dx) * T_OG;
-    lastCost = cost;
-
-    std::cout << "iteration " << iter << " cost=" << std::setprecision(12) << cost << std::endl;
-    if (dx.norm() < 1e-6) {
-      // converge
-      break;
-    }
-  }
-
-  T_OG_estimate = T_OG;
 }
 
 bool Frontend::inBorder(const cv::Point2f &pt)
@@ -177,15 +111,15 @@ bool Frontend::Track() {
             // std::cout << "last_imu_v is : " << last_imu_v.transpose() << std::endl;
             imu_integ.Update_Velocty(last_imu_v);
 
-            for(auto imu_tmp : current_frame_->mvImuDatas)
-            {
+            for(auto imu_tmp : current_frame_->mvImuDatas) {
                 imu_integ.AddIMU(imu_tmp);
+                eskf.Predict(imu_tmp);
             }
             // SE3 relative_motion_IMU_ij = SE3(deleta_R, delta_p);
             // SE3 relative_motion_ = T_ic_ .inverse() * relative_motion_IMU_ij.inverse() * T_ic_; // Tc2c1 = Tcb * Tb2b1 * Tbc
             is_imu_ok=true;
         }
-        else{
+        else {
             is_imu_ok=false;
             LOG(ERROR) << "This frame imu data is 0, imu data is unstalbe!";
             // 故意让程序崩 segment falut
@@ -255,11 +189,40 @@ bool Frontend::Track() {
     }
     
     double img_dt = current_frame_->time_stamp_ - last_frame_->time_stamp_;
+    // if(USE_IMU && is_imu_ok && 0) {
     if(USE_IMU && is_imu_ok) {
         // if (img_dt > 0.05) //50ms
         // {
         //     std::cout << "img_dt is : " << img_dt << std::endl;
         // }
+
+        // mConfidence 越大， noise 需要越小，视觉的观测能最小能小到啥程度呢，
+        // mConfidence =100
+        //
+        double trans_noise=0;
+        double ang_noise=0;
+        // if (tracking_inliers_>=50)
+        // {
+            trans_noise = -0.002*tracking_inliers_ + 0.3; 
+            ang_noise =  (-0.02*tracking_inliers_+ 3)*kDEG2RAD;
+        // }
+        // else{
+        //     trans_noise = -0.1*tracking_inliers_ + 0.7; 
+        //     ang_noise =  (-1*tracking_inliers_+ 70)*kDEG2RAD;
+        // }
+        if (trans_noise<0.01)
+        {
+            trans_noise = 0.01;
+        }
+        if (ang_noise<0.01*kDEG2RAD)
+        {
+            ang_noise = 0.01*kDEG2RAD;
+        }
+
+        // printf("trans_noise is : %f.\n", trans_noise);
+        // printf("ang_noise is : %f.\n", ang_noise*180/M_PI);
+        SE3 T_wb_camera_ob = current_frame_->Pose().inverse() * T_ic_.inverse();  // Tcw.inv* Tbc.inv
+        eskf.ObserveSE3(T_wb_camera_ob, trans_noise, ang_noise);
 
         SE3 IMU_T_bi = SE3(last_imu_R, last_imu_p);
         SE3 IMU_T_bj = SE3(imu_integ.GetR(), imu_integ.GetP());
@@ -310,226 +273,16 @@ bool Frontend::Track() {
 
         SE3 fuse_Tc2c1(fuse_Q_c2c1, fuse_P_c2c1);
         SE3 fuse_pose = fuse_Tc2c1 * last_frame_->Pose();  //Tc2w = Tc2c1 * Tc1w
-        // SE3 fuse_pose = T_ic_ .inverse() * IMU_T_bj;
         current_frame_->SetPose(fuse_pose);
+
+        SE3 eskf_Twb  = eskf.GetNominalSE3(); // Twbj
+        SE3 fuse_pose_eskf = T_ic_.inverse() * eskf_Twb.inverse();  // Tcw =  Tcb * Tbw 
+        // current_frame_->SetPose(fuse_pose_eskf);
 
         // update pvq
         last_imu_p = (current_frame_->Pose().inverse()*T_ic_.inverse()).translation();  //Twi = Twc * Tci
         last_imu_v = fuse_V;
         last_imu_R = imu_integ.GetR();
-    }
-
-    if (USE_GNSS)
-    {
-        // static int rtk_cnt = 0 ; 
-        static bool is_rtk_init = false;
-        Eigen::Vector3d t_wrc;
-        double deleta_yaw = 0;
-
-        if (is_rtk_init)
-        {
-            // predict 
-            // tc1c2 = twc2 - twc1 //高中向量的减法
-            Vec3 delta_X = current_frame_->Pose().inverse().translation() - last_frame_->Pose().inverse().translation();
-
-            // Rc1c2 = Rc1w * Rwc2
-            // SO3 delta_Rc1c2 = last_frame_->Pose().so3() * current_frame_->Pose().so3().inverse();  
-            // SO3 delta_Rr1r2 = T_RC_.so3() * delta_Rc1c2 * T_RC_.so3().inverse();
-            SO3 Rwr1 = last_frame_->Pose().so3().inverse() * T_RC_.so3().inverse(); //Rwr，这里认为 Rwc 就是 Rwr
-            SO3 Rwr2 = current_frame_->Pose().so3().inverse() * T_RC_.so3().inverse(); //Rwr，这里认为 Rwc 就是 Rwr
-
-            Vec3 last_rpy = R2rpy(Rwr1.matrix());
-            Vec3 cur_rpy = R2rpy(Rwr2.matrix());
-            double last_camera_yaw = last_rpy[2]; //Rwr1
-            double cur_camera_yaw = cur_rpy[2]; //Rwr2
-            deleta_yaw = cur_camera_yaw - last_camera_yaw;
-            // printf("deleta_yaw is %f, last_camera_yaw is %f, cur_camera_yaw is %f.\n", 
-            //         deleta_yaw*180/CV_PI, 
-            //         last_camera_yaw*180/CV_PI, 
-            //         cur_camera_yaw*180/CV_PI);
-            
-            yaw_ += deleta_yaw;
-            X_ += delta_X;
-            // X_[0] += delta_x_norm * cos(yaw_);
-            // X_[1] += delta_x_norm * sin(yaw_);
-            // X_[2] = delta_X[2];
-
-        }
-
-        //check gnss data is ok , check rkt status and obeserverd statelite number
-        if (current_frame_->GPS_msg[3] == 4)
-        {
-            // // debug
-            // printf("RTK msg x: %f, y: %f, z: %f, pose_type: %f.\n",
-            //     current_frame_->GPS_msg[0],
-            //     current_frame_->GPS_msg[1],
-            //     current_frame_->GPS_msg[2],
-            //     current_frame_->GPS_msg[3]);
-            
-            // if gnss is ok
-            if (is_rtk_aligen) 
-            {
-                static double rtk_init_h = 0;
-                // static SE3 Last_Twc_of_Rtk;
-                static Eigen::Vector3d last_twrc;
-                if (!is_rtk_init)
-                {
-                    rtk_init_h = current_frame_->GPS_msg[2] - current_frame_->Pose().inverse().translation()[2];
-                    is_rtk_init = true;
-
-                    // Eigen::Vector3d last_rtk_pose = {last_frame_->GPS_msg[0], last_frame_->GPS_msg[1], last_frame_->GPS_msg[2] - rtk_init_h};
-                    Eigen::Vector3d rtk_pose = {current_frame_->GPS_msg[0], current_frame_->GPS_msg[1], current_frame_->GPS_msg[2] - rtk_init_h};
-                    Eigen::Vector3d t_wr =  T_OG_ * rtk_pose; //twc //把rtk的ntr数据转换到local W下
-                    SO3 Rwc = current_frame_->Pose().inverse().so3(); //Rwc
-                    SO3 Rwr = Rwc * T_RC_.so3().inverse(); //Rwr，这里认为 Rwc 就是 Rwr
-                    SE3 Twr = SE3(Rwr, t_wr);
-                    SE3 Firsr_Twc_of_Rtk = Twr * T_RC_;
-                    // Last_Twc_of_Rtk = Firsr_Twc_of_Rtk;
-                    last_twrc = Firsr_Twc_of_Rtk.translation();
-                    //init X
-                    X_ = Firsr_Twc_of_Rtk.translation();
-                    // init R
-                    Vec3 init_rpy = R2rpy(Rwr.matrix());
-                    yaw_ = init_rpy[2];
-                    printf("rtk init rpy is : %f %f %f.\n", init_rpy[0], init_rpy[1], init_rpy[2]);
-                }
-                else
-                {
-                    // fuse pvq
-                    Eigen::Vector3d rtk_pose = {current_frame_->GPS_msg[0], current_frame_->GPS_msg[1], current_frame_->GPS_msg[2] - rtk_init_h};
-                    Eigen::Vector3d t_wr =  T_OG_ * rtk_pose; //twc //把rtk的ntr数据转换到local W下
-
-                    SO3 Rwc = current_frame_->Pose().inverse().so3(); //Rwc
-                    SO3 Rwr = Rwc * T_RC_.so3().inverse(); // Rwr = Rwc* Rcr
-                    SE3 Twr = SE3(Rwr, t_wr);
-                    SE3 Twc_of_Rtk = Twr * T_RC_; //Twc2
-                    t_wrc = Twc_of_Rtk.translation();
-                    
-                    // error state from vio_pose and rtk pose
-                    // 观测 - 预测  y = z - h(x)
-                    Vec3 RTK_error = Twc_of_Rtk.translation() - X_;
-                    double rtk_t_conf = 0.5*RTK_error.norm();
-                    if(rtk_t_conf > 1.0) {
-                        rtk_t_conf = 1;
-                    }
-                    else if(rtk_t_conf < 0.0) {
-                        rtk_t_conf = 0;
-                    }
-                    // std::cout << "rtk_conf is : " << rtk_conf << std::endl;
-                    
-                    // update x = x + K(z-h(x))
-                    X_ = X_ + rtk_t_conf*RTK_error;
-                    // Vec3 fuse_twc = rtk_conf*RTK_error + current_frame_->Pose().inverse().translation();
-                    // SE3 fuse_pose_Twc = SE3(Rwc, X);
-
-                    // 计算观测角度 ，delta = cur - last
-                    // Eigen::Vector3d delta_s = t_wrc - last_twrc;
-                    double delta_x = t_wrc[0] - last_twrc[0];
-                    double delta_y = t_wrc[1] - last_twrc[1];
-                    double delta_z = t_wrc[2] - last_twrc[2];
-                    double delta_xy_norm = sqrt(delta_x*delta_x + delta_y*delta_y);
-
-                    // double rtk_roll = 0;
-                    // double rtk_pitch = std::atan2(delta_z, delta_xy_norm);
-                    double rtk_yaw = std::atan2(delta_y, delta_x); // arc -3.14 ~ 3.14
-                    
-                    // SO3 R_error;
-                    double yaw_error = rtk_yaw - yaw_;
-
-                    // 根据线速度和角速度来确定rtk观测的q的置信度
-                    double rtk_q_conf = 0;
-                    // double angluar_z; // 角速度可以从 deleta_yaw / t得到
-                    // double linaer_x;  //线速度可以从 deleta_xy_norm / t得到
-                    // 根RTK跳变时不能用
-                    if (delta_xy_norm > 0.02 && delta_xy_norm < 0.2)
-                    {
-                        double delta_yaw_degree = deleta_yaw * 180 / CV_PI; //vio deleta yaw
-                        // rtk_q_conf = 0.1 * fabs(yaw_error_degree); //5° 对应0.5权重，10°对应1权重
-                        if(fabs(delta_yaw_degree) < 0.066) {
-                            rtk_q_conf = 1;
-                        }
-                    }
-                    else
-                    {
-                        rtk_q_conf = 0;
-                    }
-                    
-                    if(rtk_q_conf > 1.0) {
-                        rtk_q_conf = 1;
-                    }
-                    else if(rtk_q_conf < 0.0) {
-                        rtk_q_conf = 0;
-                    }
-                    std::cout << "rtk_q_conf is : " << rtk_q_conf << std::endl;
-                    // yaw_ = yaw_ + rtk_q_conf * yaw_error;
-                    
-                    last_twrc = t_wrc;
-                }
-            }
-            //gnss is not aligen yet
-            else
-            {   
-                static std::vector<Eigen::Vector3d> pose_odom, pose_rtk;
-                static bool is_fisrt_rtk=true;
-                static Eigen::Vector3d first_rtk_pose, first_odom_pose;
-                // try to aligen
-                // Eigen::Vector3d cur_odom_t = {current_frame_->Pose().inverse().translation()[0], current_frame_->Pose().inverse().translation()[1], 0};
-                // cur_odom_t = cur_odom_t + T_RC_.translation();
-                SE3 Twr = current_frame_->Pose().inverse() * T_RC_.inverse(); // Twr = Twc * Tcr;
-                Eigen::Vector3d cur_odom_t = Twr.translation();
-                cur_odom_t = {cur_odom_t[0], cur_odom_t[1], 0};
-                pose_odom.push_back(cur_odom_t);
-                Eigen::Vector3d cur_rtk_t = {current_frame_->GPS_msg[0], current_frame_->GPS_msg[1], 0};
-                // Eigen::Vector3d cur_rtk_t = {current_frame_->GPS_msg[0], current_frame_->GPS_msg[1], current_frame_->GPS_msg[2]};
-                pose_rtk.push_back(cur_rtk_t);
-
-                if (is_fisrt_rtk)
-                {
-                    first_rtk_pose = cur_rtk_t;
-                    first_odom_pose = cur_odom_t;
-                    is_fisrt_rtk = false;
-                }
-
-                if (cur_odom_t.norm() > 1.1)
-                {
-                    std::cout << "pose_odom size is : " << pose_odom.size() << std::endl;
-                    std::cout << "pose_rtk size is : " << pose_rtk.size() << std::endl;
-
-                    std::cout << "(cur_rtk_t - first_rtk_pose).norm() is : " << (cur_rtk_t - first_rtk_pose).norm() << std::endl;
-                    std::cout << "(cur_odom_t - first_odom_pose).norm() is : " << (cur_odom_t - first_odom_pose).norm() << std::endl;
-                    // there should be to do a init optimation
-
-                    // ICP 对齐算法
-                    icp_nonlinear_eigen(pose_odom, pose_rtk, T_OG_);
-                    Eigen::Matrix3d R = T_OG_.rotationMatrix();
-                    Eigen::Vector3d t = T_OG_.translation();
-                    std::cout << "ICP via icp_nonlinear_eigen results: " << std::endl;
-                    std::cout << "R = " << R << std::endl;
-                    std::cout << "t = " << t << std::endl;
-                    
-                    std::cout << "pose_odom[0] = " << pose_odom[0].transpose() << std::endl;
-                    std::cout << "pose_rtk[0] = " << pose_rtk[0].transpose() << std::endl;
-                    std::cout << "after aligen pose_rtk[0] = " << (T_OG_*pose_rtk[0]).transpose() << std::endl;
-
-                    // std::cout << "pose_odom[100] = " << pose_odom[100].transpose() << std::endl;
-                    // std::cout << "pose_rtk[100] = " << pose_rtk[100].transpose() << std::endl;
-                    // std::cout << "after aligen pose_rtk[100] = " << (T_OG_*pose_rtk[100]).transpose() << std::endl;
-
-                    is_rtk_aligen = true;
-                    //释放内存
-                    pose_odom.clear();
-                    pose_rtk.clear();
-                }
-            }
-        }
-
-        if(viewer_) {
-            viewer_->AddRTKPose(t_wrc);
-            // viewer_->AddRTKPose(t_wr);
-            if (is_rtk_init) {
-                viewer_->AddFusePose(X_);
-            }
-        }
     }
     
     // LOG(INFO) << "Current Pose = \n" << current_frame_->Pose().matrix();
@@ -548,18 +301,13 @@ bool Frontend::Track() {
         // 丢了以后靠IMU+轮子支撑，
         // 视觉这时候需要尝试恢复追踪，1，尝试提取足够的点，2，尝试三角化这些点，重新建立地图
     }
-    // generateStereoPointCloud
-    // cv::Mat dmap_tmp = generateDisparityMap(current_frame_->left_img_, current_frame_->right_img_);
-    // generateStereoPointCloud(current_frame_->left_img_, dmap_tmp);
-    //
-    if (!imu_integ.is_Imu_Stationary)
-    {
-        InsertKeyframe();
-    }
+
+    InsertKeyframe();
+    
     // Tc2c1 = Tc2w * Twc1
     relative_motion_ = current_frame_->Pose() * last_frame_->Pose().inverse();
 
-    if (viewer_) viewer_->AddCurrentFrame(current_frame_);
+    // if (viewer_) viewer_->AddCurrentFrame(current_frame_);
     return true;
 }
 
@@ -586,7 +334,7 @@ bool Frontend::InsertKeyframe() {
     // update backend because we have a new keyframe
     // backend_->UpdateMap();
 
-    if (viewer_) viewer_->UpdateMap();
+    // if (viewer_) viewer_->UpdateMap();
     return true;
 }
 
@@ -612,7 +360,7 @@ int Frontend::TriangulateNewPoints()
     for (size_t i = 0; i < current_frame_->features_left_.size(); ++i) {
         if (current_frame_->features_left_[i]->map_point_.expired() &&
             current_frame_->features_right_[i] != nullptr) 
-        {    
+        {   
             if (current_frame_->features_left_[i]->track_cnt<4)  //不稳定的点不三角化
                 continue;
             //  计算深度
@@ -1187,26 +935,46 @@ int Frontend::TrackLastFrame()
     return num_good_pts;
 }
 
-bool Frontend::StereoInit() {
-    if (USE_IMU && current_frame_->mvImuDatas.size()<3)
-    {
-        LOG(INFO) << "wait IMU data to stable";
-        return false;
+bool Frontend::StereoInit() 
+{
+    
+    if (USE_IMU) {
+        // 先检查有没有数据
+        if (!current_frame_->mvImuDatas.empty()) {
+            // 把当前的2帧图像之间的IMU都拿出来
+            for(const auto &imu_tmp : current_frame_->mvImuDatas){
+                // 尝试初始化
+                if (!imu_init.InitSuccess()) {
+                    imu_init.AddIMU(imu_tmp);
+                    LOG(INFO) << "wait IMU init, please let the car static.";
+                    return false;
+                }
+                else {
+                    LOG(INFO) << "IMU init success!";
+                    break;
+                }
+            }
+        }
+        else {
+            LOG(ERROR) << "this frame has no imu data!";
+            return false;
+        }
     }
     
     int num_features_left = DetectFeatures();
     int num_coor_features = FindFeaturesInRight();
     if (num_coor_features < num_features_init_) {
+        LOG(INFO) << "num_coor_features is " << num_coor_features << ". too less.";
         return false;
     }
 
     bool build_map_success = BuildInitMap();
     if (build_map_success) {
         status_ = FrontendStatus::TRACKING_GOOD;
-        if (viewer_) {
-            viewer_->AddCurrentFrame(current_frame_);
-            viewer_->UpdateMap();
-        }
+        // if (viewer_) {
+        //     viewer_->AddCurrentFrame(current_frame_);
+        //     viewer_->UpdateMap();
+        // }
         LOG(INFO) << "StereoInit Sccuess!";
         return true;
     }
@@ -1222,18 +990,18 @@ int Frontend::DetectFeatures() {
     // cv::imshow("mask",mask);
     std::vector<cv::Point2f> keypoints;
     keypoints.clear();
-    // Eigen::Vector2d th(40, 20);
-    // GridFastDetector(current_frame_->left_img_, keypoints, mask, th, 30);
-    int feat_num = 200 - current_frame_->features_left_.size();
+    Eigen::Vector2d th(40, 20);
+    GridFastDetector(current_frame_->left_img_, keypoints, mask, th, 30);
+    // int feat_num = 150 - current_frame_->features_left_.size();
     // if (feat_num<0) {
     //     LOG(ERROR) << "current_frame_->features_left_.size() is : " << current_frame_->features_left_.size();
     //     LOG(ERROR) << "feat_num<0!";
     //     feat_num=1;
     // }
-    if (feat_num>0)
-    {
-        cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
-    }
+    // if (feat_num>0)
+    // {
+    //     cv::goodFeaturesToTrack(current_frame_->left_img_, keypoints, feat_num, 0.01, MIN_DIS, mask);
+    // }
     
     int cnt_detected = 0;
     for (auto &kp : keypoints) {
@@ -1314,7 +1082,7 @@ void Frontend::GridFastDetector(
 
     cv::Size win_size = cv::Size(5, 5);
     cv::Size zero_zone = cv::Size(-1, -1);
-    cv::TermCriteria term_crit = cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 20, 0.001);
+    cv::TermCriteria term_crit = cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 20, 0.01);
     for (size_t i = 0; i < init_Pixels.size(); i++) {
         kps.push_back(init_Pixels.at(i).pt);
     }
@@ -1330,7 +1098,7 @@ void Frontend::GridFastDetector(
     //     cv::circle(img_show, kps[i], 2, cv::Scalar(0,255,0), -1);
     // }
     // cv::imshow("tracked ", img_show);
-    // cv::waitKey(0);
+    // cv::waitKey(1);
 }
 
 // use LK flow to estimate points in the right image
@@ -1466,29 +1234,77 @@ int Frontend::FindFeaturesInRight()
 
 bool Frontend::BuildInitMap() {
     // std::vector<SE3> poses{camera_left_->pose(), camera_right_->pose()};
-    // if (!imu_integ.is_Imu_Init)
-    // {
+
+    // 如果有IMU，则需要先和重力对齐，这样地图才是和重力对齐的
     if (USE_IMU)
     {
-        if (!imu_integ.is_Imu_Init)
-        {
-            for(auto imu_tmp : current_frame_->mvImuDatas){
-                imu_integ.InitIMU(imu_tmp);
-            }
-            std::cout << "wait imu init." << std::endl;
-            return false;
-        }
+        Vec3 g_(0, 0, -9.7926);
+        Vec3 cur_acce = current_frame_->mvImuDatas.back().acce_;
+        // LOG(INFO) << "cur_acce is : " << cur_acce.transpose() ;
+        // LOG(INFO) << "imu_init.GetGravity() is : " << imu_init.GetGravity().transpose();
+        Eigen::Quaterniond Init_q;
+        Init_q = Eigen::Quaterniond::FromTwoVectors( imu_init.GetGravity() , g_);
+        Eigen::Matrix3d rotationMatrix = Init_q.toRotationMatrix(); 
+
+        double roll, pitch, yaw; // 定义欧拉角
+        // 计算欧拉角，使用 atan2 的原因是为了保证计算的结果在 -pi 到 pi 之间
+        pitch = asin(-rotationMatrix(2, 0));
+        roll = atan2(rotationMatrix(2, 1), rotationMatrix(2, 2));
+        yaw = atan2(rotationMatrix(1, 0), rotationMatrix(0, 0));
+        // 输出欧拉角 debug
+        std::cout << "camera init roll is : " << roll*180/CV_PI << std::endl;
+        std::cout << "camera init pitch is : " << pitch*180/CV_PI << std::endl;
+        std::cout << "camera init yaw is : " << yaw*180/CV_PI << std::endl;
+
+        Eigen::Matrix3d R_Init;  // Rwc0
+        R_Init = Eigen::AngleAxisd(0, Eigen::Vector3d::UnitZ()) *
+                Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
+                Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX());
+
+        //
+        Eigen::Matrix3d R_tmp;
+        R_tmp << 0,-1,0,
+            1,0,0,
+            0,0,1;
+        R_Init = R_tmp*rotationMatrix;
+
+        SO3 R_init_tmp = SO3(R_Init); //update R
+
+        ESKFD::Options options;
+        // 噪声由初始化器估计
+        options.gyro_var_ = sqrt(imu_init.GetCovGyro().norm());
+        options.acce_var_ = sqrt(imu_init.GetCovAcce().norm());
+        eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), g_);
+
+        NavStated init_nav_state;
+        init_nav_state.timestamp_ = current_frame_->time_stamp_;
+        // init_nav_state.p_ = 
+        init_nav_state.R_ = R_init_tmp;
+        eskf.SetX(init_nav_state, g_);
+
+        imu_integ.Set_ba_bg(imu_init.GetInitBa(), imu_init.GetInitBg());
+        
+        // if (!imu_integ.is_Imu_Init)
+        // {
+        //     for(auto imu_tmp : current_frame_->mvImuDatas){
+        //         imu_integ.InitIMU(imu_tmp);
+        //     }
+        //     std::cout << "wait imu init." << std::endl;
+        //     return false;
+        // }
         
         // imu_integ.InitIMU(current_frame_->mvImuDatas.back()); //this will be ok?
-        Vec3 Init_t = imu_integ.GetP();
-        Vec3 Init_V = imu_integ.GetV();
-        SO3 Init_imu_R = imu_integ.GetR();
+        Vec3 Init_t = Vec3::Zero();
+        Vec3 Init_V = Vec3::Zero();
+        SO3 Init_imu_R = R_init_tmp;
         SE3 Init_IMU_pose(Init_imu_R, Init_t);
         SE3 Init_Camera_pose = T_ic_.inverse() * Init_IMU_pose.inverse();  // Tc0w = Tci * Ti0iw
         current_frame_->SetPose(Init_Camera_pose);
-        std::cout << "Twc0 translation is : " << current_frame_->Pose().inverse().translation().transpose() << std::endl;
-        // current_frame_->Velocity = Init_V;
 
+        imu_integ.Update_R(Init_imu_R);
+        imu_integ.Update_Velocty(Init_V);
+        imu_integ.Update_Position(Init_t);
+        
         last_imu_p = Init_t;
         last_imu_v = Init_V;
         last_imu_R = Init_imu_R;

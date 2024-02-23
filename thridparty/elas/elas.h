@@ -91,7 +91,7 @@ public:
       //  and are a bit more robust towards lighting etc.)
       if (s==ROBOTICS) {
         disp_min              = 0;
-        disp_max              = 255;
+        disp_max              = 128;
         support_threshold     = 0.85;
         support_texture       = 10;
         candidate_stepsize    = 5;

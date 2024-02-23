@@ -7,7 +7,8 @@
 #include "common_include.h"
 #include "frame.h"
 #include "map.h"
-#include "imu.h"
+#include "static_imu_init.h"
+#include "eskf.hpp"
 
 namespace myslam {
 
@@ -171,6 +172,9 @@ private:
     Vec3 X_;
     double yaw_;
     // Mat33 K;
+
+    StaticIMUInit imu_init;  // 使用默认配置
+    ESKFD eskf;
 
     IMUIntegration imu_integ;
     SE3 T_ic_; // T base imu to camera

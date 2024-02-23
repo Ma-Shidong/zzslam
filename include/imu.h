@@ -25,6 +25,19 @@ class IMUIntegration {
     IMUIntegration(const Vec3& gravity, const Vec3& init_bg, const Vec3& init_ba)
         : gravity_(gravity), bg_(init_bg), ba_(init_ba) {}
 
+    Eigen::Vector3d calculateMean(const std::vector<Eigen::Vector3d>& data) {
+        if (data.empty()) {
+            return Eigen::Vector3d::Zero(); // 返回默认值或者适当的值
+        }
+        
+        Eigen::Vector3d sum = Eigen::Vector3d::Zero();
+        for (const auto& vec : data) {
+            sum += vec;
+        }
+
+        return sum / static_cast<double>(data.size()); // 计算均值
+    }
+
     // init imu
     void InitIMU(const IMU& imu) {
         // check imu is stationary
@@ -32,7 +45,7 @@ class IMUIntegration {
         // {
         //     /* code */
         // }
-
+        
         static Eigen::Vector3d sum_acc, sum_gyro;
         if (cnt < 200)
         {
@@ -41,10 +54,11 @@ class IMUIntegration {
             cnt++;
             return;
         }
-        
+
         // ba_ = sum_acc / cnt;
         ba_ = {0,0,0};
         bg_ = sum_gyro / (float)cnt;
+
         std::cout << "gravity is : " << gravity_.transpose() << std::endl;
         std::cout << "ba_ is : " << ba_.transpose() << std::endl;
         std::cout << "bg_ is : " << bg_.transpose() << std::endl;
@@ -68,6 +82,7 @@ class IMUIntegration {
         R_Init = Eigen::AngleAxisd(0, Eigen::Vector3d::UnitZ()) *
                 Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
                 Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX());
+
         //
         Eigen::Matrix3d R_tmp;
         R_tmp << 0,-1,0,
@@ -85,6 +100,12 @@ class IMUIntegration {
         timestamp_ = imu.timestamp_;
         last_gyro_ = imu.gyro_;
         last_acc_ = imu.acce_;
+    }
+
+    void Set_ba_bg(const Vec3 &_ba, const Vec3 &_bg)
+    {
+        ba_ = _ba;
+        bg_ = _bg;
     }
 
     void Update_Position(const Vec3 &P_up)
@@ -113,10 +134,10 @@ class IMUIntegration {
     // 增加imu读数
     void AddIMU(const IMU& imu) {
         // check
-        if (!is_Imu_Init) {
-            std::cout << "Please init IMU first!" << std::endl;
-            return ;
-        }
+        // if (!is_Imu_Init) {
+        //     std::cout << "Please init IMU first!" << std::endl;
+        //     return ;
+        // }
         
         double dt = imu.timestamp_ - timestamp_;
         if (dt > 0 && dt < 0.1) { 
@@ -202,7 +223,6 @@ class IMUIntegration {
 
     Vec3 gravity_ = Vec3(0, 0, 9.8);  // 重力
 };
-
 
 }
 

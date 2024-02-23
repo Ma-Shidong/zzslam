@@ -21,7 +21,7 @@ bool VisualOdometry::Init()
     frontend_ = Frontend::Ptr(new Frontend);
     // backend_ = Backend::Ptr(new Backend);
     map_ = Map::Ptr(new Map);
-    viewer_ = Viewer::Ptr(new Viewer);
+    // viewer_ = Viewer::Ptr(new Viewer);
     //loop
 
     // read from config file
@@ -32,13 +32,13 @@ bool VisualOdometry::Init()
 
     frontend_->SetBackend(backend_);
     frontend_->SetMap(map_);
-    frontend_->SetViewer(viewer_);
+    // frontend_->SetViewer(viewer_);
     frontend_->SetCameras(cameras_[0]);
 
     // backend_->SetMap(map_);
     // backend_->SetCameras(cameras_[0]);
 
-    viewer_->SetMap(map_);
+    // viewer_->SetMap(map_);
 
     return true;
 }
@@ -153,7 +153,7 @@ bool VisualOdometry::ParameterSet()
     if (use_imu)
     {
         cv::Mat cv_T;
-        fsSettings["body_T_cam0"] >> cv_T;
+        fsSettings["imu_T_cam0"] >> cv_T;
         Eigen::Matrix4d T;
         cv::cv2eigen(cv_T, T);
         Eigen::Matrix3d RIC;

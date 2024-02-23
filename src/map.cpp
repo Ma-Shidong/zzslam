@@ -74,7 +74,7 @@ void Map::RemoveOldKeyframe() {
             min_kf_id = kf.first;
         }
     }
-    std::cout << "min_dis is : " << min_dis  << ". and min_kf_id is : " << min_kf_id << std::endl;
+    // std::cout << "min_dis is : " << min_dis  << ". and min_kf_id is : " << min_kf_id << std::endl;
 
     const double min_dis_th = 0.05;  // 最近阈值
     Frame::Ptr frame_to_remove = nullptr;
