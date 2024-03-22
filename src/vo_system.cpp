@@ -79,6 +79,7 @@ SE3 VisualOdometry::TrackStereo(Multi_Sensor_Data data_input_)
     new_frame->right_img_  = right_image_undistored;
     new_frame->mvImuDatas  = data_input_.ImuDatas;
     new_frame->mWheelOdom  = data_input_.Wheel_Odom_data;
+    new_frame->wheel_velocity  = data_input_.wheel_velocity;
     new_frame->GPS_msg     = data_input_.GPS_Pose;
 
     // track
@@ -147,6 +148,10 @@ bool VisualOdometry::ParameterSet()
     std::cout<< "Camera K is: " << cv_K << std::endl;
     std::cout<< "Camera D is: " << cv_D << std::endl;
     std::cout<< "Camera baseline is: " << base_line << std::endl;
+
+    int USE_ODOM_tmp = fsSettings["wheelodom"];
+    printf("USE_WHEEL_ODOM: %d\n", USE_ODOM_tmp);
+    frontend_->SetUseOdom(USE_ODOM_tmp);
 
     int use_imu = fsSettings["imu"];
     printf("USE_IMU: %d\n", use_imu);

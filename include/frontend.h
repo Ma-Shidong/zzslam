@@ -60,6 +60,12 @@ public:
             USE_IMU = true;
     }
 
+    void SetUseOdom(int use_odom)
+    {
+        if(use_odom)
+            USE_ODOM = true;
+    }
+
 private:
     /**
      * Track in normal mode

@@ -33,6 +33,7 @@ struct Frame {
     Eigen::Vector4d GPS_msg;         // x, y, z, confidence
     std::vector<IMU> mvImuDatas;     // imu raw data , it could be acc + gyro
     SE3 mWheelOdom;                  // To0oi
+    double wheel_velocity;        //
     //
     // std::vector<Eigen::Vector4d> stereo_pcl;
 

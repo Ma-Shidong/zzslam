@@ -4,7 +4,7 @@
 
 #include <opencv2/opencv.hpp>
 #include <opencv2/highgui.hpp>
-#include "algorithm.h"
+// #include "algorithm.h"
 // #include "backend.h"
 #include "feature.h"
 #include "frontend.h"
@@ -14,7 +14,7 @@
 // #include "viewer.h"
 // #include "elas.h"
 
-#define DEBUG 1
+#define DEBUG 0
 
 namespace myslam {
 
@@ -113,7 +113,7 @@ bool Frontend::Track() {
 
             for(auto imu_tmp : current_frame_->mvImuDatas) {
                 imu_integ.AddIMU(imu_tmp);
-                eskf.Predict(imu_tmp);
+                // eskf.Predict(imu_tmp);
             }
             // SE3 relative_motion_IMU_ij = SE3(deleta_R, delta_p);
             // SE3 relative_motion_ = T_ic_ .inverse() * relative_motion_IMU_ij.inverse() * T_ic_; // Tc2c1 = Tcb * Tb2b1 * Tbc
@@ -199,30 +199,30 @@ bool Frontend::Track() {
         // mConfidence 越大， noise 需要越小，视觉的观测能最小能小到啥程度呢，
         // mConfidence =100
         //
-        double trans_noise=0;
-        double ang_noise=0;
-        // if (tracking_inliers_>=50)
+        // double trans_noise=0;
+        // double ang_noise=0;
+        // // if (tracking_inliers_>=50)
+        // // {
+        //     trans_noise = -0.002*tracking_inliers_ + 0.3; 
+        //     ang_noise =  (-0.02*tracking_inliers_+ 3)*kDEG2RAD;
+        // // }
+        // // else{
+        // //     trans_noise = -0.1*tracking_inliers_ + 0.7; 
+        // //     ang_noise =  (-1*tracking_inliers_+ 70)*kDEG2RAD;
+        // // }
+        // if (trans_noise<0.01)
         // {
-            trans_noise = -0.002*tracking_inliers_ + 0.3; 
-            ang_noise =  (-0.02*tracking_inliers_+ 3)*kDEG2RAD;
+        //     trans_noise = 0.01;
         // }
-        // else{
-        //     trans_noise = -0.1*tracking_inliers_ + 0.7; 
-        //     ang_noise =  (-1*tracking_inliers_+ 70)*kDEG2RAD;
+        // if (ang_noise<0.01*kDEG2RAD)
+        // {
+        //     ang_noise = 0.01*kDEG2RAD;
         // }
-        if (trans_noise<0.01)
-        {
-            trans_noise = 0.01;
-        }
-        if (ang_noise<0.01*kDEG2RAD)
-        {
-            ang_noise = 0.01*kDEG2RAD;
-        }
 
         // printf("trans_noise is : %f.\n", trans_noise);
         // printf("ang_noise is : %f.\n", ang_noise*180/M_PI);
         SE3 T_wb_camera_ob = current_frame_->Pose().inverse() * T_ic_.inverse();  // Tcw.inv* Tbc.inv
-        eskf.ObserveSE3(T_wb_camera_ob, trans_noise, ang_noise);
+        // eskf.ObserveSE3(T_wb_camera_ob, trans_noise, ang_noise);
 
         SE3 IMU_T_bi = SE3(last_imu_R, last_imu_p);
         SE3 IMU_T_bj = SE3(imu_integ.GetR(), imu_integ.GetP());
@@ -231,7 +231,31 @@ bool Frontend::Track() {
 
         Eigen::Vector3d Imu_V = imu_integ.GetV();  //
         // std::cout << "IMU velocity in world frame is : " << Imu_V.transpose() << std::endl;
+
+        //
+        // SE3 Two2 = current_frame_->mWheelOdom; //Two2
+        // SE3 Two1 = last_frame_->mWheelOdom; //Two1
+        // SE3 To1o2 = Two1.inverse() * Two2;
         
+        // Eigen::Vector3d wheel_delta_t = To1o2.translation();;
+        // double wheel_velocity = wheel_delta_t.norm()/img_dt;
+
+        double wheel_velocity_tmp = current_frame_->wheel_velocity;
+        Eigen::Vector3d wheel_odom_V = {0, 0, wheel_velocity_tmp};
+        
+        wheel_odom_V = imu_integ.GetR()*wheel_odom_V;
+        // std::cout << "wheel_odom_V in world frame is : " << wheel_odom_V.transpose() << std::endl;
+        // printf("delta_s wheel_velocity is %f!\n", wheel_velocity); && fabs(wheel_velocity)<1.2
+        // printf("wheel_velocity_tmp is %f.\n", wheel_velocity_tmp);
+        bool is_odom_ok=false;
+        if (fabs(wheel_velocity_tmp)<1.2 && USE_ODOM) {
+            is_odom_ok = true;
+            // printf("is_odom_ok is true ");
+        }
+        else{
+            printf("is_odom_ok is false!\n");
+        }
+
         // camera delta pvq  // Tcw
         SE3 Camera_T_c2c1 = current_frame_->Pose() * last_frame_->Pose().inverse();  // Tc2c1 = Tc2w * Twc1;
         // Eigen::Quaterniond Camera_Q_c2c1 = Camera_delta_c2c1.unit_quaternion();
@@ -255,9 +279,27 @@ bool Frontend::Track() {
         if(mConfidence > 0.4 && Camera_V.norm()<0.8) {
             fuse_V = Camera_V;
         }
+        else if (is_odom_ok)
+        {
+            fuse_V = mConfidence*Camera_V + (1-mConfidence)*wheel_odom_V;
+            // printf("mConfidence is %f .\n" , mConfidence);
+            // std::cout << "wheel_odom_V in world frame is : " << wheel_odom_V.transpose() << std::endl;
+            // printf("is_odom_ok is true ");
+            // Eigen::Vector3d fuse_a = fuse_V/img_dt;
+            // Eigen::Vector3d fuse_a_imu = imu_integ.GetR().inverse()*fuse_a;
+            // Eigen::Vector3d sum_cur_imu, mean_cur_imu;
+            // for (auto imu : current_frame_->mvImuDatas)
+            // {
+            //     sum_cur_imu+=imu.acce_;
+            // }
+            // mean_cur_imu = sum_cur_imu/current_frame_->mvImuDatas.size();
+            // Eigen::Vector3d ba_new = fuse_a_imu - mean_cur_imu;
+            // std::cout << " ba_new is : " << ba_new.transpose() << std::endl;
+        }
         else{
             fuse_V = mConfidence*Camera_V + (1-mConfidence)*Imu_V;
         }
+
         // std::cout << "fuse velocity in world frame is : " << fuse_V.transpose() << std::endl;
         // fuse P
         Eigen::Vector3d fuse_P_c2c1;
@@ -275,8 +317,8 @@ bool Frontend::Track() {
         SE3 fuse_pose = fuse_Tc2c1 * last_frame_->Pose();  //Tc2w = Tc2c1 * Tc1w
         current_frame_->SetPose(fuse_pose);
 
-        SE3 eskf_Twb  = eskf.GetNominalSE3(); // Twbj
-        SE3 fuse_pose_eskf = T_ic_.inverse() * eskf_Twb.inverse();  // Tcw =  Tcb * Tbw 
+        // SE3 eskf_Twb  = eskf.GetNominalSE3(); // Twbj
+        // SE3 fuse_pose_eskf = T_ic_.inverse() * eskf_Twb.inverse();  // Tcw =  Tcb * Tbw 
         // current_frame_->SetPose(fuse_pose_eskf);
 
         // update pvq
@@ -320,7 +362,7 @@ bool Frontend::InsertKeyframe() {
     current_frame_->SetKeyFrame();
     map_->InsertKeyFrame(current_frame_);
 
-    LOG(INFO) << "Set frame " << current_frame_->id_ << " as keyframe " << current_frame_->keyframe_id_;
+    // LOG(INFO) << "Set frame " << current_frame_->id_ << " as keyframe " << current_frame_->keyframe_id_;
 
     // SetObservationsForKeyFrame();
     // detect new features
@@ -346,6 +388,7 @@ void Frontend::SetObservationsForKeyFrame() {
             mp->AddObservation(feat);
         }
     }
+
 }
 
 int Frontend::TriangulateNewPoints() 
@@ -397,7 +440,7 @@ int Frontend::TriangulateNewPoints()
     // std::unordered_map<unsigned long, MapPoint::Ptr> akf = map_->GetActiveMapPoints();
     // std::cout << "ActiveMapPoints size is : " << akf.size() << std::endl;
 
-    LOG(INFO) << "new landmarks: " << cnt_triangulated_pts;
+    // LOG(INFO) << "new landmarks: " << cnt_triangulated_pts;
     return cnt_triangulated_pts;
 }
 
@@ -1012,7 +1055,7 @@ int Frontend::DetectFeatures() {
         current_frame_->features_left_.push_back(feature_new);
         cnt_detected++;
     }
-    LOG(INFO) << "Detect " << cnt_detected << " new features";
+    // LOG(INFO) << "Detect " << cnt_detected << " new features";
     return cnt_detected;
 }
 
@@ -1179,8 +1222,9 @@ int Frontend::FindFeaturesInRight()
         }
     }
     cv::imshow("stereo_match_show", stereo_match_show);
-    #endif
     LOG(INFO) << "Find " << num_good_pts << " in the right image.";
+    #endif
+    
     return num_good_pts;
 }
 
@@ -1270,17 +1314,17 @@ bool Frontend::BuildInitMap() {
 
         SO3 R_init_tmp = SO3(R_Init); //update R
 
-        ESKFD::Options options;
-        // 噪声由初始化器估计
-        options.gyro_var_ = sqrt(imu_init.GetCovGyro().norm());
-        options.acce_var_ = sqrt(imu_init.GetCovAcce().norm());
-        eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), g_);
+        // ESKFD::Options options;
+        // // 噪声由初始化器估计
+        // options.gyro_var_ = sqrt(imu_init.GetCovGyro().norm());
+        // options.acce_var_ = sqrt(imu_init.GetCovAcce().norm());
+        // eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), g_);
 
-        NavStated init_nav_state;
-        init_nav_state.timestamp_ = current_frame_->time_stamp_;
-        // init_nav_state.p_ = 
-        init_nav_state.R_ = R_init_tmp;
-        eskf.SetX(init_nav_state, g_);
+        // NavStated init_nav_state;
+        // init_nav_state.timestamp_ = current_frame_->time_stamp_;
+        // // init_nav_state.p_ = 
+        // init_nav_state.R_ = R_init_tmp;
+        // eskf.SetX(init_nav_state, g_);
 
         imu_integ.Set_ba_bg(imu_init.GetInitBa(), imu_init.GetInitBg());
         
@@ -1300,6 +1344,7 @@ bool Frontend::BuildInitMap() {
         SE3 Init_IMU_pose(Init_imu_R, Init_t);
         SE3 Init_Camera_pose = T_ic_.inverse() * Init_IMU_pose.inverse();  // Tc0w = Tci * Ti0iw
         current_frame_->SetPose(Init_Camera_pose);
+
 
         imu_integ.Update_R(Init_imu_R);
         imu_integ.Update_Velocty(Init_V);
