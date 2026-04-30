@@ -23,6 +23,7 @@ class Viewer {
     typedef std::shared_ptr<Viewer> Ptr;
 
     Viewer();
+    ~Viewer();
 
     void SetMap(Map::Ptr map) { map_ = map; }
 
@@ -50,7 +51,7 @@ class Viewer {
     Map::Ptr map_ = nullptr;
 
     std::thread viewer_thread_;
-    bool viewer_running_ = true;
+    std::atomic<bool> viewer_running_{true};
 
     std::unordered_map<unsigned long, Frame::Ptr> active_keyframes_;
     std::unordered_map<unsigned long, MapPoint::Ptr> active_landmarks_;

@@ -23,7 +23,7 @@ inline bool triangulation(const std::vector<SE3> &poses,
     VecX b(2 * poses.size());
     b.setZero();
     for (size_t i = 0; i < poses.size(); ++i) {
-        Mat34 m = poses[i].matrix3x4();
+        Mat34 m = poses[i].matrix().template block<3, 4>(0, 0);
         A.block<1, 4>(2 * i, 0) = points[i][0] * m.row(2) - m.row(0);
         A.block<1, 4>(2 * i + 1, 0) = points[i][1] * m.row(2) - m.row(1);
     }

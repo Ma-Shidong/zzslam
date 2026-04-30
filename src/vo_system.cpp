@@ -12,8 +12,14 @@ static cv::Mat NewCameraMatrix;
 static cv::Mat map1, map2;
 static const double alpha = 0;
 
-VisualOdometry::VisualOdometry(std::string &config_path)
-    : config_file_path_(config_path) {}
+VisualOdometry::VisualOdometry(const std::string &config_path, bool enable_viewer)
+    : config_file_path_(config_path), enable_viewer_(enable_viewer) {}
+
+VisualOdometry::~VisualOdometry() {
+    if (viewer_) {
+        viewer_->Close();
+    }
+}
 
 bool VisualOdometry::Init() {
     // read from config file
@@ -26,7 +32,9 @@ bool VisualOdometry::Init() {
     frontend_ = Frontend::Ptr(new Frontend);
     // backend_ = Backend::Ptr(new Backend);
     map_ = Map::Ptr(new Map);
-    viewer_ = Viewer::Ptr(new Viewer);
+    if (enable_viewer_) {
+        viewer_ = Viewer::Ptr(new Viewer);
+    }
 
     frontend_->SetBackend(backend_);
     frontend_->SetMap(map_);
@@ -36,7 +44,9 @@ bool VisualOdometry::Init() {
     // backend_->SetMap(map_);
     // backend_->SetCameras(cameras_[0]);
 
-    viewer_->SetMap(map_);
+    if (viewer_) {
+        viewer_->SetMap(map_);
+    }
 
     return true;
 }

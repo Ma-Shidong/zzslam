@@ -31,7 +31,8 @@ class VisualOdometry {
     typedef std::shared_ptr<VisualOdometry> Ptr;
 
     /// constructor with config file
-    VisualOdometry(std::string &config_path);
+    VisualOdometry(const std::string &config_path, bool enable_viewer = true);
+    ~VisualOdometry();
 
     /**
      * do initialization things before run
@@ -55,6 +56,7 @@ class VisualOdometry {
    private:
     bool inited_ = false;
     std::string config_file_path_;
+    bool enable_viewer_ = true;
 
     Frontend::Ptr frontend_ = nullptr;
     Backend::Ptr backend_ = nullptr;

@@ -4,6 +4,7 @@
 
 #include <opencv2/opencv.hpp>
 #include <opencv2/highgui.hpp>
+#include <cstdlib>
 #include "algorithm.h"
 // #include "backend.h"
 #include "feature.h"
@@ -15,6 +16,13 @@
 
 #define DEBUG 1
 namespace myslam {
+
+namespace {
+bool ShowDebugImages() {
+    const char* value = std::getenv("ZZSLAM_SHOW_DEBUG_IMAGES");
+    return value == nullptr || std::string(value) != "0";
+}
+}
 
 Frontend::Frontend() {
     // gftt_ = cv::GFTTDetector::create(num_features_, 0.01, 20);
@@ -263,7 +271,7 @@ int Frontend::EstimateCurrentPose_Eigen()
             break;
         }
         // update your estimation
-        pose = Sophus::SE3d::exp(dx) * pose;
+        pose = SE3::exp(dx) * pose;
         lastCost = cost;
         // cout
         // std::cout << "iteration " << iter << " cost=" << std::setprecision(12) << cost << std::endl;
@@ -496,7 +504,9 @@ int Frontend::TrackLastFrame()
     }
     LOG(INFO) << "CalcOpticalFlowPyrLK has tracked " << num_good_pts << " last frame feature point." 
             << " And matchd " << num_match_mpts << " Map Point.";
-    cv::imshow("kp_im_show",kp_im_show);
+    if (ShowDebugImages()) {
+        cv::imshow("kp_im_show",kp_im_show);
+    }
     #endif
     // step 5 detect new feature point
     if(num_good_pts < 150) {
@@ -701,7 +711,9 @@ int Frontend::FindFeaturesInRight()
             cv::Scalar(0,255,0),2, -1);
         }
     }
-    cv::imshow("stereo_match_show", stereo_match_show);
+    if (ShowDebugImages()) {
+        cv::imshow("stereo_match_show", stereo_match_show);
+    }
     #endif
     LOG(INFO) << "Find " << num_good_pts << " in the right image.";
     return num_good_pts;

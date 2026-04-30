@@ -100,11 +100,17 @@ typedef Eigen::Matrix<float, Eigen::Dynamic, 1> VecXf;
 typedef Eigen::Matrix<float, 14, 1> Vec14f;
 
 // for Sophus
+#if __has_include(<sophus/se3.hpp>)
 #include <sophus/se3.hpp>
 #include <sophus/so3.hpp>
-
 typedef Sophus::SE3d SE3;
 typedef Sophus::SO3d SO3;
+#else
+#include <sophus/se3.h>
+#include <sophus/so3.h>
+typedef Sophus::SE3 SE3;
+typedef Sophus::SO3 SO3;
+#endif
 
 // for cv
 #include <opencv2/core/core.hpp>

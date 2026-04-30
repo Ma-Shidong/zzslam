@@ -20,9 +20,15 @@ Viewer::Viewer() {
     viewer_thread_ = std::thread(std::bind(&Viewer::ThreadLoop, this));
 }
 
+Viewer::~Viewer() {
+    Close();
+}
+
 void Viewer::Close() {
     viewer_running_ = false;
-    viewer_thread_.join();
+    if (viewer_thread_.joinable()) {
+        viewer_thread_.join();
+    }
 }
 
 void Viewer::AddCurrentFrame(Frame::Ptr current_frame) {
@@ -41,7 +47,13 @@ void Viewer::UpdateMap() {
 }
 
 void Viewer::ThreadLoop() {
-    pangolin::CreateWindowAndBind("ZZSLAM", 1024, 768);
+    try {
+        pangolin::CreateWindowAndBind("ZZSLAM", 1024, 768);
+    } catch (const std::exception& e) {
+        LOG(ERROR) << "Failed to create Pangolin viewer: " << e.what();
+        viewer_running_ = false;
+        return;
+    }
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -90,7 +102,7 @@ void Viewer::ThreadLoop() {
             //
             SE3 Twc = current_frame_->Pose().inverse();
             glPushMatrix();
-            Sophus::Matrix4f m = Twc.matrix().template cast<float>();
+            Eigen::Matrix4f m = Twc.matrix().template cast<float>();
             glMultMatrixf((GLfloat*)m.data());
             //
             glPointSize(2);
@@ -141,7 +153,7 @@ void Viewer::DrawFrame(Frame::Ptr frame, const float* color) {
 
     glPushMatrix();
 
-    Sophus::Matrix4f m = Twc.matrix().template cast<float>();
+    Eigen::Matrix4f m = Twc.matrix().template cast<float>();
     glMultMatrixf((GLfloat*)m.data());
 
     if (color == nullptr) {
